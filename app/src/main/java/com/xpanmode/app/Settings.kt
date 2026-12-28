@@ -1606,6 +1606,33 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
             CameraRouting.clearFailed()
             android.widget.Toast.makeText(context, "Camera routing blacklist cleared", android.widget.Toast.LENGTH_SHORT).show()
         }
+        divider(cPro)
+
+        val quadRow = row(
+            cPro,
+            SIcon.LENS,
+            "Quad-Bayer Remosaic (${QuadBayerTools.modeLabel()})",
+            "Device: ${DeviceMarketName.resolve(context)} · Auto / Off / Force"
+        )
+        quadRow.setOnClickListener {
+            val labels = arrayOf("Auto (recommended)", "Off", "Force remosaic")
+            val vals = intArrayOf(QuadBayerTools.MODE_AUTO, QuadBayerTools.MODE_OFF, QuadBayerTools.MODE_FORCE)
+            val checked = vals.indexOf(QuadBayerTools.getMode(context)).coerceAtLeast(0)
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Quad-Bayer 4×4 Remosaic")
+                .setSingleChoiceItems(labels, checked) { dlg, which ->
+                    QuadBayerTools.setMode(context, vals[which])
+                    QuadBayerTools.resetCache()
+                    android.widget.Toast.makeText(
+                        context,
+                        "Quad-Bayer: ${QuadBayerTools.modeLabel(vals[which])}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    dlg.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
 
         val cReplay = card(col)
         (cReplay.layoutParams as LinearLayout.LayoutParams).topMargin = dp(10f)

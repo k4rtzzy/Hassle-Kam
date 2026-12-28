@@ -127,8 +127,8 @@ object RawHq {
         val g = res.get(CaptureResult.COLOR_CORRECTION_GAINS)
         val t = res.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)
         if (g != null && t != null) {
-            val gg = floatArrayOf(g.red, g.greenEven, g.greenOdd, g.blue)
-            val cc = FloatArray(9) { i -> t.getElement(i % 3, i / 3).toFloat() }
+            val gg = MetadataFallback.safeRggbGains(LensCalibration.getActiveLens(), res)
+            val cc = MetadataFallback.safeColorTransform(res)
             if (gg.all { it > 0.1f && it < 20f } && cc.any { abs(it) > 0.05f }) { gains = gg; ccm = cc }
         }
         if (gains == null || ccm == null) {

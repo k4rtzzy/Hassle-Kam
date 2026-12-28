@@ -308,6 +308,8 @@ class MainActivity : Activity(), CameraController.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ExitReasonLogger.installUncaughtHandler(this)
+        DeviceMarketName.resolve(this)
+        QuadBayerTools.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
         if (CrashLoopGuard.onProcessStart(this)) {

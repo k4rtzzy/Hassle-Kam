@@ -30,7 +30,8 @@ object ConfigShare {
             put("format", "hassle_kam_config")
             put("version", FORMAT_VERSION)
             put("appVersion", WhatsNew.VERSION)
-            put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            put("device", DeviceMarketName.resolve(ctx))
+            put("model", Build.MODEL)
             put("prefs", prefsJson)
             put("lensCalibration", LensCalibration.exportAllJson(ctx))
         }
