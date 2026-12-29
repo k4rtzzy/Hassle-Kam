@@ -5970,20 +5970,19 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         placeC(lockBtn, pillsLeft + pw + dn * 8f + lockD / 2f, r2Y, lockD, lockD)
         placeC(modeBtn, dc.grip.right - dn * 12f - mbW / 2f, r2Y, mbW, mbH)
 
-        // Ряд 3 деки (ВСЕГДА ВИДИМЫЙ, НА ВСЮ ШИРИНУ): панель выбора цвета Tone × Color
+        // Ряд 3 и Ряд 4 деки: прижимаем нижний ряд кнопок (EV⇄MF, спуск, гравировка) к низу деки,
+        // а ВСЁ оставшееся место по высоте отдаём полноширинной палитре цвета x2dPadCard!
+        val shSz = dn * 80f / 0.92f
+        val botPad = dn * 10f
+        val r3Y = gripB - botPad - (shSz * 0.92f) * 0.5f
+
         val padTop = r2Y + max(ph, mbH) * 0.5f + dn * 10f
-        val availBelowPad = (gripB - padTop).coerceAtLeast(dn * 140f)
-        val padH = (availBelowPad * 0.44f).coerceIn(dn * 86f, dn * 118f)
+        val padBot = (r3Y - (shSz * 0.92f) * 0.5f - dn * 12f).coerceAtLeast(padTop + dn * 96f)
         val padL = dc.grip.left + dn * 12f
         val padR = dc.grip.right - dn * 12f
-        place(x2dPadCard, padL, padTop, padR, padTop + padH)
+        place(x2dPadCard, padL, padTop, padR, padBot)
         x2dPadCard.showImmediate()
 
-        // Ряд 4 деки (ВНИЗУ ПОД ПАЛИТРОЙ): EV⇄MF (слева) · Кнопка спуска (центр) · Гравировка X2D II (справа)
-        val botZoneTop = padTop + padH + dn * 6f
-        val botZoneH = (gripB - botZoneTop).coerceAtLeast(dn * 72f)
-        val r3Y = botZoneTop + botZoneH * 0.5f
-        val shSz = min(dn * 78f, botZoneH * 0.84f) / 0.92f
         x2dPowerBeacon.buttonRadius = shSz * 0.5f * 0.92f
         val beaconSz = shSz * 2.08f
         placeC(x2dPowerBeacon, gripCx, r3Y, beaconSz, beaconSz)
