@@ -8,18 +8,26 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -188,6 +196,59 @@ object UpdateChecker {
         return m.groupValues[1].toLongOrNull()
     }
 
+    private fun formatChangelog(raw: String): String {
+        val text = raw.trim()
+        if (text.isEmpty()) return ""
+        val out = StringBuilder()
+        for (line in text.lines()) {
+            var l = line.trimEnd()
+            if (l.startsWith("### ")) l = l.removePrefix("### ").trim()
+            else if (l.startsWith("## ")) l = l.removePrefix("## ").trim()
+            else if (l.startsWith("# ")) l = l.removePrefix("# ").trim()
+            else if (l.trimStart().startsWith("- ")) {
+                val lead = l.indexOf("- ")
+                l = "  ".repeat((lead / 2).coerceAtMost(2)) + "• " + l.substring(lead + 2)
+            }
+            l = l.replace("**", "").replace("`", "")
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(l)
+        }
+        return out.toString().trim()
+    }
+
+    private fun openWithRedirects(initialUrl: String): HttpURLConnection {
+        var current = initialUrl
+        repeat(6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 12000
+                readTimeout = 20000
+                setRequestProperty("User-Agent", "HassleKam-Android")
+                setRequestProperty("Accept", "application/octet-stream,*/*")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw IllegalStateException("Empty redirect")
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("Too many redirects")
+    }
+
+    private fun installApk(activity: Activity, apkFile: File) {
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(intent)
+    }
+
     private fun showUpdateDialog(
         activity: Activity,
         currentName: String,
@@ -198,11 +259,16 @@ object UpdateChecker {
         dialogShowing = true
         val d = activity.resources.displayMetrics.density
         fun dp(v: Float) = (v * d).toInt()
+        val cancelled = AtomicBoolean(false)
+        val downloading = AtomicBoolean(false)
 
         val dlg = Dialog(activity)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dlg.setOnDismissListener { dialogShowing = false }
+        dlg.setOnDismissListener {
+            cancelled.set(true)
+            dialogShowing = false
+        }
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -242,6 +308,7 @@ object UpdateChecker {
             card.addView(verRow)
         }
 
+        // Того же размера, что и раньше, с вертикальной прокруткой внутри
         val notesBox = ScrollView(activity).apply {
             background = GradientDrawable().apply {
                 setColor(0xFF1B1D22.toInt())
@@ -249,16 +316,39 @@ object UpdateChecker {
                 setStroke(dp(1f), 0xFF282B32.toInt())
             }
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            isVerticalScrollBarEnabled = true
         }
+        val formatted = formatChangelog(info.changelog)
         val notesTv = TextView(activity).apply {
-            text = info.changelog.ifEmpty { tr("Đã có bản phát hành mới trên GitHub.") }
+            text = formatted.ifEmpty { tr("Đã có bản phát hành mới trên GitHub.") }
             textSize = 13f
-            setLineSpacing(dp(2f).toFloat(), 1.15f)
+            setLineSpacing(dp(2f).toFloat(), 1.18f)
             setTextColor(0xFFD8DCE2.toInt())
         }
         notesBox.addView(notesTv)
         val maxNotesH = (activity.resources.displayMetrics.heightPixels * 0.36f).toInt().coerceAtLeast(dp(80f))
         card.addView(notesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxNotesH))
+
+        // Прогресс скачивания (скрыт до нажатия «Обновить»)
+        val progWrap = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(10f), 0, 0)
+        }
+        val progText = TextView(activity).apply {
+            textSize = 11.5f
+            setTextColor(0xFFB5BAC2.toInt())
+            setPadding(0, 0, 0, dp(5f))
+        }
+        val progBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFF47B20.toInt())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF2E3036.toInt())
+        }
+        progWrap.addView(progText)
+        progWrap.addView(progBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6f)))
+        card.addView(progWrap)
 
         val btnRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -278,7 +368,11 @@ object UpdateChecker {
                 cornerRadius = 20f * d
             }
             setOnClickListener {
-                onSkip()
+                if (downloading.get()) {
+                    cancelled.set(true)
+                } else {
+                    onSkip()
+                }
                 dlg.dismiss()
             }
         }
@@ -297,17 +391,112 @@ object UpdateChecker {
                 setColor(0xFFF47B20.toInt())
                 cornerRadius = 20f * d
             }
-            setOnClickListener {
+        }
+        updateBtn.setOnClickListener {
+            if (downloading.get()) return@setOnClickListener
+            val isDirectApk = info.downloadUrl.endsWith(".apk", ignoreCase = true) ||
+                info.downloadUrl.contains("/releases/download/", ignoreCase = true)
+            if (!isDirectApk) {
                 dlg.dismiss()
+                runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))) }
+                return@setOnClickListener
+            }
+            if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(activity, "Разрешите установку из этого источника, затем нажмите «Обновить»", Toast.LENGTH_LONG).show()
                 runCatching {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)))
+                    activity.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+                    )
+                }
+                return@setOnClickListener
+            }
+
+            downloading.set(true)
+            cancelled.set(false)
+            dlg.setCancelable(false)
+            updateBtn.isEnabled = false
+            updateBtn.alpha = 0.55f
+            updateBtn.text = "Загрузка…"
+            laterBtn.text = "Отмена"
+            progWrap.visibility = View.VISIBLE
+            progBar.isIndeterminate = true
+            progText.text = "Подключение…"
+
+            io.execute {
+                var conn: HttpURLConnection? = null
+                val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+                val outFile = File(dir, "update.apk")
+                try {
+                    if (outFile.exists()) outFile.delete()
+                    conn = openWithRedirects(info.downloadUrl)
+                    val code = conn.responseCode
+                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                    val total = conn.contentLengthLong
+                    var done = 0L
+                    var lastPct = -1
+                    var lastUiMs = 0L
+                    conn.inputStream.use { inp ->
+                        FileOutputStream(outFile).use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (!cancelled.get()) {
+                                val n = inp.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                val now = System.currentTimeMillis()
+                                val pct = if (total > 0) ((done * 100L) / total).toInt().coerceIn(0, 100) else -1
+                                if (pct != lastPct || now - lastUiMs > 180L) {
+                                    lastPct = pct
+                                    lastUiMs = now
+                                    val doneMb = String.format(Locale.US, "%.1f", done / (1024.0 * 1024.0))
+                                    val totalMb = if (total > 0) String.format(Locale.US, "%.1f", total / (1024.0 * 1024.0)) else "?"
+                                    main.post {
+                                        if (activity.isFinishing || activity.isDestroyed || cancelled.get()) return@post
+                                        progBar.isIndeterminate = total <= 0
+                                        if (total > 0) progBar.progress = pct
+                                        progText.text = if (total > 0) "Скачивание: $pct% ($doneMb / $totalMb МБ)" else "Скачивание: $doneMb МБ"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (cancelled.get()) {
+                        outFile.delete()
+                        return@execute
+                    }
+                    main.post {
+                        downloading.set(false)
+                        if (activity.isFinishing || activity.isDestroyed) return@post
+                        dlg.dismiss()
+                        try {
+                            installApk(activity, outFile)
+                        } catch (t: Throwable) {
+                            Toast.makeText(activity, "Не удалось запустить установщик: ${t.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { outFile.delete() }
+                    main.post {
+                        downloading.set(false)
+                        if (activity.isFinishing || activity.isDestroyed || cancelled.get()) return@post
+                        dlg.setCancelable(true)
+                        updateBtn.isEnabled = true
+                        updateBtn.alpha = 1f
+                        updateBtn.text = "Повторить"
+                        laterBtn.text = tr("Để sau")
+                        progBar.isIndeterminate = false
+                        progBar.progress = 0
+                        progText.text = "Ошибка загрузки: ${t.message ?: "нет соединения"}"
+                    }
+                } finally {
+                    conn?.disconnect()
                 }
             }
         }
         btnRow.addView(updateBtn)
         card.addView(btnRow)
 
-        val dlgW = (activity.resources.displayMetrics.widthPixels * 0.62f).toInt()
+        val dlgW = (activity.resources.displayMetrics.widthPixels * 0.84f).toInt()
             .coerceIn(dp(300f), dp(460f))
         dlg.setContentView(card, ViewGroup.LayoutParams(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT))
         dlg.show()
