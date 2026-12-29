@@ -189,22 +189,25 @@ class HassleKamUnitTests {
     @Test
     fun selfTestRunner_formatsTraceAndRedactsSecrets() {
         val trace = SelfTestRunner.LastCaptureTrace(
-            timestamp = "2026-12-29 09:00:00",
-            lensId = "0",
+            timestamp = "2026-12-29 09:40:18",
+            lensId = "5",
             attempt = 0,
-            mode = "X2D II UP",
+            mode = "Normal RAW 1×",
             upDeviceIsp = false,
             rawHqActive = false,
-            inputFormat = "JPEG",
-            rawSkipReason = "hqSize != null",
-            frameCount = 6,
-            inputRes = "4096x3072",
-            outputRes = "1800x1350(prev)",
-            fileSizeMb = 4.25,
+            inputFormat = "RAW_SENSOR",
+            rawSkipReason = "",
+            framesCaptured = 5,
+            framesMerged = 4,
+            inputRes = "4080x3060",
+            jpgRes = "4080x3060",
+            jpgSizeBytes = 1_551_892L,
+            dngInfo = "off/skipped",
+            previewRes = "1800x1350",
             quadBayerStatus = "Skipped remosaic",
-            durationMs = 1234L,
-            heapBeforeMb = 40L,
-            heapAfterMb = 62L,
+            durationMs = 2522L,
+            heapBeforeMb = 71L,
+            heapAfterMb = 190L,
             availMemBeforeMb = 5000L,
             availMemAfterMb = 4800L,
             busyBlocked = true,
@@ -212,16 +215,64 @@ class HassleKamUnitTests {
         )
         val formatted = SelfTestRunner.formatLastCaptureTrace(trace)
         assertTrue(formatted.contains("LAST CAPTURE TRACE"))
-        assertTrue(formatted.contains("X2D II UP"))
-        assertTrue(formatted.contains("hqSize != null"))
+        assertTrue(formatted.contains("Normal RAW 1×"))
+        assertTrue(formatted.contains("captured=5"))
+        assertTrue(formatted.contains("merged=4"))
+        assertTrue(formatted.contains("4080x3060"))
+        assertTrue(formatted.contains("1.55 MB (1.48 MiB)"))
+        assertTrue(formatted.contains("DNG: off/skipped"))
+        assertTrue(formatted.contains("prev=1800x1350"))
         assertTrue(formatted.contains("Busy blocked: YES"))
-        assertTrue(formatted.contains("4.25 MB"))
 
         val dirty = "https://api.example.com/x?key=AIzaSyDummySecretValue987654321&api_key=my_secret_tok"
         val clean = SelfTestRunner.sanitizeReport(dirty)
         assertFalse(clean.contains("AIzaSyDummySecretValue987654321"))
         assertFalse(clean.contains("my_secret_tok"))
         assertTrue(clean.contains("REDACTED"))
+    }
+
+    @Test
+    fun lensRepository_hidesLowTierAuxLensWhenRaw10PeersExist() {
+        // V2454A id=7: standalone=true, no OIS, rawSize=1920x1080 (~2.07MP), RAW16 only
+        assertTrue(
+            LensRepository.isLowTierAuxLens(
+                standalone = true,
+                hasOis = false,
+                rawSizeMp = 1920f * 1080f / 1_000_000f,
+                hasRaw10 = false,
+                hasHighTierRaw10Peer = true
+            )
+        )
+        // V2454A id=3 (35mm) / id=4 (14mm) / id=5 (85mm): must NOT be hidden
+        assertFalse(
+            LensRepository.isLowTierAuxLens(
+                standalone = true,
+                hasOis = true,
+                rawSizeMp = 12.5f,
+                hasRaw10 = true,
+                hasHighTierRaw10Peer = true
+            )
+        )
+        // Ultrawide without OIS but with RAW10 and >=12MP: must NOT be hidden
+        assertFalse(
+            LensRepository.isLowTierAuxLens(
+                standalone = true,
+                hasOis = false,
+                rawSizeMp = 12.5f,
+                hasRaw10 = true,
+                hasHighTierRaw10Peer = true
+            )
+        )
+    }
+
+    @Test
+    fun cameraRouting_blacklistResetsOnFirmwareChange() {
+        val sigA = "V2454A|vivo/PD2454/PD2454:17/PD2454_A_17.2.14.8.W10"
+        val sigB = "V2454A|vivo/PD2454/PD2454:17/PD2454_A_17.2.15.0.W10"
+        assertTrue(CameraRouting.shouldLoadBlacklist(sigA, sigA))
+        assertFalse(CameraRouting.shouldLoadBlacklist(sigA, sigB))
+        assertFalse(CameraRouting.shouldLoadBlacklist(null, sigA))
+        assertFalse(CameraRouting.shouldLoadBlacklist("", sigA))
     }
 
     @Test

@@ -2307,6 +2307,15 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
             runAsync()
         })
 
+        btnRow.addView(makeActionBtn(tr("GC + Heap")) {
+            val rt = Runtime.getRuntime()
+            val beforeMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+            rt.gc()
+            val afterMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+            val maxMb = rt.maxMemory() / (1024L * 1024L)
+            statusTv.text = "GC Heap: $beforeMb MB -> $afterMb / $maxMb MB"
+        })
+
         btnRow.addView(makeActionBtn(tr("Thử Thư viện")) {
             val res = SelfTestRunner.testOpenGallery(context)
             statusTv.text = "${tr("Thử Thư viện")}: $res"

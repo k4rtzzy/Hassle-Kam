@@ -159,8 +159,8 @@ internal object NormalHdrPlus {
         val refIdx = pickSharpestRefIndex(baseFiles, input.w, input.h, x0, y0, cw, ch, colorAt)
 
         // --- Giai đoạn 2: Đọc + Tiền xử lý 16-bit cho khung chuẩn (black/white, bad_pixels, BayerGreenSplit, NoiseModel) ---
-        val refPlanes = loadAndPreprocessBayer(baseFiles[refIdx], input.w, input.h, x0, y0, hw, hh, m, colorAt)
-        val noise = estimateBayerNoiseModel(refPlanes, hw, hh, colorAt, iso)
+        var refPlanes: Array<FloatArray>? = loadAndPreprocessBayer(baseFiles[refIdx], input.w, input.h, x0, y0, hw, hh, m, colorAt)
+        val noise = estimateBayerNoiseModel(refPlanes!!, hw, hh, colorAt, iso)
         timings.rawLoadMs += (System.nanoTime() - tLoad0) / 1_000_000L
         progress?.invoke(16)
 
@@ -169,9 +169,9 @@ internal object NormalHdrPlus {
         val tyCount = max(1, (hh - TILE + STEP - 1) / STEP + 1)
         val axCount = max(1, (hw - ALIGN_STEP + ALIGN_STEP - 1) / ALIGN_STEP + 1)
         val ayCount = max(1, (hh - ALIGN_STEP + ALIGN_STEP - 1) / ALIGN_STEP + 1)
-        val refPyr = buildPyramid4(refPlanes, hw, hh, colorAt)
+        var refPyr: Pyramid4? = buildPyramid4(refPlanes!!, hw, hh, colorAt)
         val accPlanes = Array(4) { FloatArray(hw * hh) }
-        val wSum = FloatArray(hw * hh)
+        var wSum: FloatArray? = FloatArray(hw * hh)
         val nWorkers = DspPool.maxWorkers
         val scratchPool = Array(nWorkers) { DctScratch() }
         val useSabre = zoom >= 1.25f
@@ -184,9 +184,9 @@ internal object NormalHdrPlus {
 
         // Khởi tạo accumulator bằng khung chuẩn (trọng số 1.0 trên toàn lưới)
         for (p in 0 until 4) {
-            System.arraycopy(refPlanes[p], 0, accPlanes[p], 0, hw * hh)
+            System.arraycopy(refPlanes!![p], 0, accPlanes[p], 0, hw * hh)
         }
-        java.util.Arrays.fill(wSum, 1f)
+        java.util.Arrays.fill(wSum!!, 1f)
 
         val altIndices = (0 until baseCount).filter { it != refIdx }
         for ((stepIdx, fi) in altIndices.withIndex()) {
@@ -205,7 +205,7 @@ internal object NormalHdrPlus {
             val subXGrid = if (useSabre) FloatArray(axCount * ayCount) else null
             val subYGrid = if (useSabre) FloatArray(axCount * ayCount) else null
             val validGrid = BooleanArray(axCount * ayCount)
-            alignTilesPyramid4(refPyr, altPyr, hw, hh, axCount, ayCount, dxGrid, dyGrid, subXGrid, subYGrid, validGrid)
+            alignTilesPyramid4(refPyr!!, altPyr, hw, hh, axCount, ayCount, dxGrid, dyGrid, subXGrid, subYGrid, validGrid)
             medianFilter3x3(dxGrid, dyGrid, axCount, ayCount)
             if (fi == 0) {
                 refToJpegDx = dxGrid
@@ -216,7 +216,7 @@ internal object NormalHdrPlus {
 
             val tM = System.nanoTime()
             accumulateFrameWienerDct(
-                refPlanes, altPlanes, accPlanes, wSum,
+                refPlanes!!, altPlanes, accPlanes, wSum!!,
                 hw, hh, txCount, tyCount, axCount, ayCount,
                 dxGrid, dyGrid, subXGrid, subYGrid, validGrid,
                 noise, scratchPool, useSabre
@@ -225,10 +225,11 @@ internal object NormalHdrPlus {
             timings.wienerMergeMs += (System.nanoTime() - tM) / 1_000_000L
             progress?.invoke(16 + (stepIdx + 1) * 32 / max(1, altIndices.size))
         }
-
         // Chuẩn hoá tích luỹ & lọc Wiener không gian nhẹ sau ghép theo σ² / N_frames
         val tNorm0 = System.nanoTime()
-        normalizeAccumulated(accPlanes, wSum, hw, hh)
+        normalizeAccumulated(accPlanes, wSum!!, hw, hh)
+        wSum = null
+        refPlanes = null
         // Chỉ chạy lọc không gian rất nhẹ ở ISO cao (>= 800) để không làm bệt chữ vùng tối ở ISO 160–799 (và tăng tốc xử lý!)
         if (mergedCount >= 2 && iso >= 800) {
             postMergeSpatialWiener(accPlanes, hw, hh, noise, mergedCount)
@@ -249,7 +250,7 @@ internal object NormalHdrPlus {
                         val dxGrid = IntArray(axCount * ayCount)
                         val dyGrid = IntArray(axCount * ayCount)
                         val validGrid = BooleanArray(axCount * ayCount)
-                        alignTilesPyramid4(refPyr, shortPyr, hw, hh, axCount, ayCount, dxGrid, dyGrid, null, null, validGrid)
+                        alignTilesPyramid4(refPyr!!, shortPyr, hw, hh, axCount, ayCount, dxGrid, dyGrid, null, null, validGrid)
                         medianFilter3x3(dxGrid, dyGrid, axCount, ayCount)
                         blendShastaHighlights(accPlanes, shortPlanes, hw, hh, axCount, ayCount, dxGrid, dyGrid, validGrid, expScale)
                     } catch (_: Throwable) {
@@ -260,6 +261,9 @@ internal object NormalHdrPlus {
                     try { shastaFile.delete() } catch (_: Throwable) {}
                 }
             }
+            // Release pyramid and alt-frame scratch buffers before allocating full-res linR/linG/linB (~144 MiB)
+            altScratch = null
+            refPyr = null
             // Xoá nốt khung chuẩn `.r16` vì dữ liệu đã nằm hoàn toàn trong `accPlanes`
             try { baseFiles[refIdx].delete() } catch (_: Throwable) {}
             progress?.invoke(54)

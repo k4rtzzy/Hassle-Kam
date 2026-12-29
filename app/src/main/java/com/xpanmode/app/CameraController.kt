@@ -702,7 +702,7 @@ class CameraController(
             val baseBufs = if (sessionDowngrade >= 2) 2 else wantBufs
             val jpegBufs = if (sessionDowngrade >= 3) 2 else if (!multiFrame && !trailMode && !nightMode) baseBufs.coerceAtMost(OemCameraProfile.maxStandardJpegBufs) else baseBufs
             val jr = if (hqSz != null) ImageReader.newInstance(hqSz.width, hqSz.height, ImageFormat.JPEG, if (sessionDowngrade >= 2) 1 else 3)
-            else ImageReader.newInstance(curJpeg.width, curJpeg.height, ImageFormat.JPEG, if (sessionDowngrade >= 2) jpegBufs else max(jpegBufs, 5))
+            else ImageReader.newInstance(curJpeg.width, curJpeg.height, ImageFormat.JPEG, if (sessionDowngrade >= 2) jpegBufs else if (multiFrame || trailMode || nightMode) max(jpegBufs, 5) else jpegBufs)
             jr.setOnImageAvailableListener({ r -> onJpeg(r) }, handler)
             jpegReader = jr
             val outs = ArrayList<OutputConfiguration>()
@@ -713,9 +713,9 @@ class CameraController(
             }
             outs.add(jcfg)
             val rs = l.rawSize
-            val needRawBurst = rawHqActive || rawNormalActive
+            val needRawBurst = (rawHqActive && multiFrame && !hqActive) || (rawNormalActive && !hqActive)
             if (sessionDowngrade < 3 && (wantRaw || needRawBurst) && rs != null) {
-                val rBufs = if (rawHqActive) mfFrames + 1 else if (rawNormalActive) BURST_FRAMES_VERY_DARK + 2 else 2
+                val rBufs = if (rawHqActive && multiFrame) (mfFrames + 1).coerceAtMost(5) else if (rawNormalActive) (BURST_FRAMES_VERY_DARK + 1).coerceAtMost(5) else 2
                 val rr = ImageReader.newInstance(rs.width, rs.height, ImageFormat.RAW_SENSOR, rBufs)
                 rr.setOnImageAvailableListener({ r -> onRaw(r) }, handler)
                 rawReader = rr
@@ -1378,7 +1378,7 @@ class CameraController(
             if (busy) {
                 // Prevent queueing multiple heavy RAW / UP / 100MP / multi-frame bursts in RAM (Android 17 OOM guard).
                 if (rawHqActive || upMode || multiFrame || wantRaw) {
-                    SelfTestRunner.recordBusyBlocked()
+                    SelfTestRunner.recordBusyBlocked(ctx)
                     return@post
                 }
                 if (queued.size < 3) queued.addLast(rotation)
@@ -1478,16 +1478,18 @@ class CameraController(
             p.hdrToneStrength = hdrPlanNow.toneStrength
             p.evStops = currentEvStops()
             pending = p
+            val isTrueRawHq = !hdrBracketNow && rawHqActive && multiFrame && !hqActive && !wantRaw && rawReader != null
             val traceMode = when {
                 nightNow -> "Night"
                 upMode && Body.x2d -> "X2D II UP"
                 upMode -> "XPAN UP"
-                rawHqNow -> "HQ RAW"
+                isTrueRawHq -> "HQ RAW"
+                normalRawNow -> "Normal RAW 1×"
                 hqActive -> "HQ"
                 else -> "Normal"
             }
             val traceRawSkip = when {
-                rawHqNow -> ""
+                isTrueRawHq || normalRawNow -> ""
                 upDeviceIsp && upMode -> "upDeviceIsp=true"
                 lastAttempt == 2 -> "attempt==2 (fallback zoom)"
                 hqSize != null -> "hqSize != null"
@@ -1500,9 +1502,9 @@ class CameraController(
                 attempt = lastAttempt,
                 mode = traceMode,
                 upDeviceIsp = upMode && upDeviceIsp,
-                rawHqActive = rawHqNow,
+                rawHqActive = isTrueRawHq,
                 rawSkipReason = traceRawSkip,
-                frameCount = nFrames
+                framesCaptured = nFrames
             )
             val afm = c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
             val hasAf = afm.any { it != CameraMetadata.CONTROL_AF_MODE_OFF } && !manualFocus()

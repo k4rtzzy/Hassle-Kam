@@ -163,17 +163,20 @@ object PhotoProcessor {
         val traceT0 = android.os.SystemClock.elapsedRealtime()
         val inFmt = if (shot.rawIn != null) "RAW_SENSOR" else "JPEG"
         val inRes = shot.rawIn?.let { "${it.w}x${it.h}" } ?: ""
-        val nFrames = 1 + shot.extra.size + shot.hdrExtra.size
+        val capturedCount = if (shot.rawIn != null) shot.rawIn.files.size else (1 + shot.extra.size + shot.hdrExtra.size)
         val saved = try {
             processCore(ctx, shot, filter, prefs, progress)
         } catch (t: Throwable) {
             SelfTestRunner.recordCaptureComplete(
                 ctx = ctx,
                 inputFormat = inFmt,
-                frameCount = nFrames,
+                framesCaptured = capturedCount,
+                framesMerged = 0,
                 inputRes = inRes,
-                outputRes = "",
-                fileSizeBytes = 0L,
+                jpgRes = "",
+                jpgSizeBytes = 0L,
+                dngInfo = shot.dng?.takeIf { it.exists() }?.let { String.format(java.util.Locale.US, "%.2f MB", it.length() / 1_000_000.0) } ?: "off/skipped",
+                previewRes = "",
                 quadBayerStatus = QuadBayerTools.lastSkipReason,
                 durationMs = (android.os.SystemClock.elapsedRealtime() - traceT0).coerceAtLeast(0L),
                 error = t
@@ -183,14 +186,26 @@ object PhotoProcessor {
         val outSizeBytes = try {
             ctx.contentResolver.openAssetFileDescriptor(saved.uri, "r")?.use { it.length.coerceAtLeast(0L) } ?: 0L
         } catch (_: Throwable) { 0L }
-        val outRes = saved.big?.let { "${it.width}x${it.height}(prev)" } ?: ""
+        val realJpgRes = try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(saved.uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            if (opts.outWidth > 0 && opts.outHeight > 0) "${opts.outWidth}x${opts.outHeight}" else ""
+        } catch (_: Throwable) { "" }
+        val prevRes = saved.big?.let { "${it.width}x${it.height}" } ?: ""
+        val dngInfo = shot.dng?.takeIf { it.exists() }?.let {
+            String.format(java.util.Locale.US, "%.2f MB", it.length() / 1_000_000.0)
+        } ?: "off/skipped"
+        val mergedCount = MultiFrame.lastUsed.coerceAtLeast(1)
         SelfTestRunner.recordCaptureComplete(
             ctx = ctx,
             inputFormat = inFmt,
-            frameCount = nFrames,
+            framesCaptured = capturedCount,
+            framesMerged = mergedCount,
             inputRes = inRes,
-            outputRes = outRes,
-            fileSizeBytes = outSizeBytes,
+            jpgRes = realJpgRes,
+            jpgSizeBytes = outSizeBytes,
+            dngInfo = dngInfo,
+            previewRes = prevRes,
             quadBayerStatus = QuadBayerTools.lastSkipReason,
             durationMs = (android.os.SystemClock.elapsedRealtime() - traceT0).coerceAtLeast(0L)
         )

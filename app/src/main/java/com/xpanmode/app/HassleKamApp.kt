@@ -30,6 +30,7 @@ class HassleKamApp : Application() {
         ExitReasonLogger.installUncaughtHandler(this)
 
         if (isMainProcess) {
+            CameraRouting.init(this)
             if (CrashLoopGuard.onProcessStart(this)) {
                 crashLoopDetected = true
                 CameraRouting.clearFailed()

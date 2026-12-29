@@ -305,11 +305,40 @@ class LensRepository(ctx: Context) {
         )
     }
 
+    companion object {
+        /**
+         * Pure filter helper for unit tests: hides auxiliary low-tier standalone sensors
+         * (e.g. V2454A id=7: 28mm f/2.2, 5.3MP, rawSize=1920x1080 ~2MP, no OIS, RAW16 only)
+         * when the device already exposes real >=12MP RAW10 lenses.
+         */
+        fun isLowTierAuxLens(
+            standalone: Boolean,
+            hasOis: Boolean,
+            rawSizeMp: Float,
+            hasRaw10: Boolean,
+            hasHighTierRaw10Peer: Boolean
+        ): Boolean = standalone && !hasOis && !hasRaw10 && rawSizeMp > 0f && rawSizeMp < 3.0f && hasHighTierRaw10Peer
+    }
+
+    private fun hasRaw10(id: String): Boolean {
+        val map = chars[id]?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return false
+        return map.getOutputSizes(ImageFormat.RAW10)?.isNotEmpty() == true
+    }
+
     private fun markHidden() {
         // Ống tele (>= 40mm) giữ từ 1.8MP; góc rộng/chính giữ từ 3.5MP (nhiều máy ultrawide/tele báo ~4MP)
         for (l in lenses) if (l.megapixels < (if (l.eq35 >= 40f) 1.8f else 3.5f)) {
             l.hidden = true
             l.note = tr("ẩn: độ phân giải thấp (mono/macro/depth)")
+        }
+        val hasGoodRaw10Peer = lenses.any { !it.hidden && it.megapixels >= 12f && hasRaw10(it.id) }
+        for (l in lenses) {
+            if (l.hidden) continue
+            val rawMp = l.rawSize?.let { it.width.toLong() * it.height / 1_000_000f } ?: 0f
+            if (isLowTierAuxLens(l.standalone, l.hasOis, rawMp, hasRaw10(l.id), hasGoodRaw10Peer)) {
+                l.hidden = true
+                l.note = tr("ẩn: cảm biến phụ không OIS / RAW thấp")
+            }
         }
         val vis = lenses.filter { !it.hidden }.sortedBy { it.eq35 }
         for (i in vis.indices) for (j in i + 1 until vis.size) {
@@ -588,7 +617,14 @@ class LensRepository(ctx: Context) {
                 .append(l.jpegSize.height).append(")\n")
             sb.append("   OIS: ").append(if (l.hasOis) tr("có") else tr("không"))
                 .append(" · RAW: ").append(if (l.rawSize != null) tr("có") else tr("không"))
-                .append(tr(" · Mở: ")).append(if (l.standalone) tr("trực tiếp") else if (l.parentId != null) "qua camera logic ${l.parentId}" else "qua zoom camera ${fallbackBackId()}")
+                .append(tr(" · Mở: ")).append(
+                    when {
+                        l.standalone -> tr("trực tiếp")
+                        l.parentId != null -> "${tr("qua camera logic")} ${l.parentId}"
+                        l.id in listedIds -> "${tr("trực tiếp")} (attempt=0)"
+                        else -> "${tr("qua zoom camera")} ${fallbackBackId()}"
+                    }
+                )
                 .append("\n")
             val hz = hqSize(l)
             sb.append(tr("   HQ (độ phân giải tối đa): "))

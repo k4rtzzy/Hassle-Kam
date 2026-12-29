@@ -21,8 +21,8 @@ android {
         applicationId = "com.xpanmode.app"
         minSdk = 29          // Camera2 physical camera id (API 28+) + MediaStore scoped storage (API 29+)
         targetSdk = 34
-        versionCode = 76
-        versionName = "8.1 New Year beta 2 (self-test 1)"
+        versionCode = 77
+        versionName = "8.1 New Year beta 2 (fix 1)"
     }
 
     // Release signing credentials are read from environment variables or local.properties (gitignored).
@@ -101,6 +101,10 @@ android {
             val out = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
             out?.outputFileName = "Hassle Kam. $vName.apk"
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

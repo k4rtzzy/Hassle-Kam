@@ -3,6 +3,8 @@
     <exclude domain="sharedpref" path="xpan_mode.xml" />
     <exclude domain="sharedpref" path="xpan_lens_calib.xml" />
     <exclude domain="sharedpref" path="xpan_crash_loop_guard.xml" />
+    <exclude domain="sharedpref" path="xpan_last_trace.xml" />
+    <exclude domain="sharedpref" path="xpan_camera_routing.xml" />
     <exclude domain="file" path="luna_fr_on_device.json" />
     <exclude domain="file" path="xpan_diagnostics.log" />
 </full-backup-content>

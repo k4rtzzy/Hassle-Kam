@@ -36,16 +36,33 @@ object QuadBayerTools {
     private class LocalBuf(var buf: ByteBuffer? = null, var cap: Int = 0)
     private val threadBuf = ThreadLocal.withInitial { LocalBuf() }
 
+    @Volatile private var cachedSysAvailBytes: Long = -1L
+    @Volatile private var cachedSysLowMem: Boolean = false
+
+    /** Update cached system memory snapshot from ActivityManager (no GC, zero allocation pressure). */
+    fun updateSystemMemoryHint(availBytes: Long, lowMemory: Boolean) {
+        cachedSysAvailBytes = availBytes
+        cachedSysLowMem = lowMemory
+    }
+
+    /**
+     * Compute a safe remosaic buffer limit without choking on lazy ART GC under largeHeap.
+     * When system RAM headroom is healthy (>= 1 GB free and !lowMemory), allows up to 96-128 MB
+     * even if the Java heap hasn't been GC'd yet after a previous shot.
+     */
     fun safeMaxBytes(): Long {
         val rt = Runtime.getRuntime()
         val maxMem = rt.maxMemory()
         val freeHeadroom = maxMem - (rt.totalMemory() - rt.freeMemory())
-        return if (freeHeadroom > MIN_FREE_RAM_HEADROOM) {
-            MAX_REMOSAIC_BYTES_HARD
-        } else {
-            // Keep conservative cap under low memory headroom (e.g. Android 17 memory limits).
-            (freeHeadroom / 3L).coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L)
+        if (freeHeadroom > MIN_FREE_RAM_HEADROOM) {
+            return MAX_REMOSAIC_BYTES_HARD
         }
+        val sysAvail = cachedSysAvailBytes
+        if (sysAvail >= 1024L * 1024L * 1024L && !cachedSysLowMem) {
+            return (maxMem / 4L).coerceIn(64L * 1024L * 1024L, MAX_REMOSAIC_BYTES_HARD)
+        }
+        // Conservative cap when system RAM is genuinely tight or unknown.
+        return (freeHeadroom / 3L).coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L)
     }
 
     private fun acquireBuffer(neededBytes: Int): ByteBuffer? {

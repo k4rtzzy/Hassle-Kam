@@ -33,7 +33,10 @@ import kotlin.math.roundToInt
  */
 object SelfTestRunner {
 
-    /** Pure-primitive/string trace of the most recent capture attempt (in-memory only). */
+    private const val TRACE_PREFS = "xpan_last_trace"
+    private const val KEY_TRACE_TEXT = "last_trace_v1"
+
+    /** Pure-primitive/string trace of the most recent capture attempt (in-memory + persisted snapshot). */
     data class LastCaptureTrace(
         val timestamp: String = "",
         val lensId: String = "",
@@ -43,10 +46,13 @@ object SelfTestRunner {
         val rawHqActive: Boolean = false,
         val inputFormat: String = "",
         val rawSkipReason: String = "",
-        val frameCount: Int = 0,
+        val framesCaptured: Int = 0,
+        val framesMerged: Int = 0,
         val inputRes: String = "",
-        val outputRes: String = "",
-        val fileSizeMb: Double = 0.0,
+        val jpgRes: String = "",
+        val jpgSizeBytes: Long = 0L,
+        val dngInfo: String = "off/skipped",
+        val previewRes: String = "",
         val quadBayerStatus: String = "",
         val durationMs: Long = 0L,
         val heapBeforeMb: Long = 0L,
@@ -61,6 +67,9 @@ object SelfTestRunner {
 
     @Volatile
     private var lastTrace: LastCaptureTrace = LastCaptureTrace()
+
+    @Volatile
+    private var persistedTraceText: String = ""
 
     @Volatile
     private var busyBlockedCount: Int = 0
@@ -84,19 +93,48 @@ object SelfTestRunner {
                 ?: return 0L
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
+            QuadBayerTools.updateSystemMemoryHint(mi.availMem, mi.lowMemory)
             mi.availMem / (1024L * 1024L)
         } catch (_: Throwable) {
             0L
         }
     }
 
-    fun recordBusyBlocked() {
+    private fun persistTraceLocked(ctx: Context?, trace: LastCaptureTrace) {
+        if (ctx == null) return
+        try {
+            val text = sanitizeReport(formatLastCaptureTrace(trace)).take(1000)
+            persistedTraceText = text
+            ctx.applicationContext.getSharedPreferences(TRACE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_TRACE_TEXT, text)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun loadPersistedTraceText(ctx: Context?): String {
+        if (persistedTraceText.isNotBlank()) return persistedTraceText
+        if (ctx == null) return ""
+        return try {
+            val saved = ctx.applicationContext.getSharedPreferences(TRACE_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_TRACE_TEXT, "")
+                .orEmpty()
+            persistedTraceText = saved
+            saved
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    fun recordBusyBlocked(ctx: Context? = null) {
         synchronized(traceLock) {
             busyBlockedCount++
             lastTrace = lastTrace.copy(
                 busyBlocked = true,
                 timestamp = lastTrace.timestamp.ifBlank { nowStamp() }
             )
+            persistTraceLocked(ctx, lastTrace)
         }
     }
 
@@ -108,7 +146,7 @@ object SelfTestRunner {
         upDeviceIsp: Boolean,
         rawHqActive: Boolean,
         rawSkipReason: String,
-        frameCount: Int
+        framesCaptured: Int
     ) {
         val heap = usedHeapMb()
         val avail = availSysMemMb(ctx)
@@ -121,13 +159,14 @@ object SelfTestRunner {
                 mode = mode,
                 upDeviceIsp = upDeviceIsp,
                 rawHqActive = rawHqActive,
-                inputFormat = if (rawHqActive) "RAW_SENSOR" else "JPEG",
+                inputFormat = if (rawHqActive || mode == "Normal RAW 1×") "RAW_SENSOR" else "JPEG",
                 rawSkipReason = rawSkipReason,
-                frameCount = frameCount,
+                framesCaptured = framesCaptured,
                 heapBeforeMb = heap,
                 availMemBeforeMb = avail,
                 busyBlocked = false
             )
+            persistTraceLocked(ctx, lastTrace)
         }
     }
 
@@ -142,25 +181,32 @@ object SelfTestRunner {
             val cur = lastTrace
             lastTrace = cur.copy(
                 timestamp = nowStamp(),
+                framesMerged = 0,
                 inputRes = "",
-                outputRes = "",
-                fileSizeMb = 0.0,
+                jpgRes = "",
+                jpgSizeBytes = 0L,
+                dngInfo = "off/skipped",
+                previewRes = "",
                 quadBayerStatus = "",
                 durationMs = 0L,
                 heapAfterMb = heap,
                 availMemAfterMb = avail,
                 lastError = message.ifBlank { "Capture error" }
             )
+            persistTraceLocked(ctx, lastTrace)
         }
     }
 
     fun recordCaptureComplete(
         ctx: Context?,
         inputFormat: String,
-        frameCount: Int,
+        framesCaptured: Int,
+        framesMerged: Int,
         inputRes: String,
-        outputRes: String,
-        fileSizeBytes: Long,
+        jpgRes: String,
+        jpgSizeBytes: Long,
+        dngInfo: String,
+        previewRes: String,
         quadBayerStatus: String,
         durationMs: Long,
         error: Throwable? = null
@@ -176,17 +222,28 @@ object SelfTestRunner {
             lastTrace = cur.copy(
                 timestamp = cur.timestamp.ifBlank { nowStamp() },
                 inputFormat = inputFormat.ifBlank { cur.inputFormat },
-                frameCount = if (frameCount > 0) frameCount else cur.frameCount,
+                framesCaptured = if (framesCaptured > 0) framesCaptured else cur.framesCaptured,
+                framesMerged = if (framesMerged > 0) framesMerged else cur.framesMerged,
                 inputRes = inputRes,
-                outputRes = outputRes,
-                fileSizeMb = if (fileSizeBytes > 0L) fileSizeBytes.toDouble() / (1024.0 * 1024.0) else 0.0,
+                jpgRes = jpgRes,
+                jpgSizeBytes = jpgSizeBytes.coerceAtLeast(0L),
+                dngInfo = dngInfo.ifBlank { "off/skipped" },
+                previewRes = previewRes,
                 quadBayerStatus = quadBayerStatus,
                 durationMs = durationMs,
                 heapAfterMb = heap,
                 availMemAfterMb = avail,
                 lastError = errStr
             )
+            persistTraceLocked(ctx, lastTrace)
         }
+    }
+
+    private fun formatBytesDual(bytes: Long): String {
+        if (bytes <= 0L) return "0.00 MB (0.00 MiB)"
+        val mb = bytes.toDouble() / 1_000_000.0
+        val mib = bytes.toDouble() / (1024.0 * 1024.0)
+        return String.format(Locale.US, "%.2f MB (%.2f MiB)", mb, mib)
     }
 
     /** Pure formatting function for unit tests (no Android context required). */
@@ -206,10 +263,13 @@ object SelfTestRunner {
         if (trace.rawSkipReason.isNotBlank()) {
             append("RAW fallback reason: ").append(trace.rawSkipReason).append('\n')
         }
-        append("Frames: ").append(trace.frameCount)
-            .append(" · in=").append(trace.inputRes.ifBlank { "?" })
-            .append(" · out=").append(trace.outputRes.ifBlank { "?" })
-            .append(" · file=").append(String.format(Locale.US, "%.2f MB", trace.fileSizeMb)).append('\n')
+        append("Frames: captured=").append(trace.framesCaptured)
+            .append(" · merged=").append(trace.framesMerged)
+            .append(" · in=").append(trace.inputRes.ifBlank { "?" }).append('\n')
+        append("JPG: ").append(trace.jpgRes.ifBlank { "?" })
+            .append(" · ").append(formatBytesDual(trace.jpgSizeBytes)).append('\n')
+        append("DNG: ").append(trace.dngInfo.ifBlank { "off/skipped" })
+            .append(" · prev=").append(trace.previewRes.ifBlank { "?" }).append('\n')
         if (trace.quadBayerStatus.isNotBlank()) {
             append("QuadBayer: ").append(trace.quadBayerStatus).append('\n')
         }
@@ -243,11 +303,22 @@ object SelfTestRunner {
         val t0 = SystemClock.elapsedRealtime()
         val sb = StringBuilder(8192)
 
-        // 0. Last capture trace at the very top
-        sb.append(formatLastCaptureTrace(lastTrace)).append('\n')
+        // 0. Last capture trace at the very top (falls back to persisted trace across LOW_MEMORY kills)
+        if (!lastTrace.isEmpty()) {
+            sb.append(formatLastCaptureTrace(lastTrace)).append('\n')
+        } else {
+            val saved = loadPersistedTraceText(app)
+            if (saved.isNotBlank()) {
+                sb.append(saved).append(" (persisted from previous process)\n\n")
+            } else {
+                sb.append(formatLastCaptureTrace(lastTrace)).append('\n')
+            }
+        }
 
         sb.append("=== HASSLE KAM SELF-TEST ===\n")
-        sb.append("Generated: ").append(nowStamp()).append(" · App: ").append(WhatsNew.VERSION).append('\n')
+        sb.append("Generated: ").append(nowStamp())
+            .append(" · App: ").append(BuildConfig.VERSION_NAME)
+            .append(" (code ").append(BuildConfig.VERSION_CODE).append(")\n")
         sb.append("OEM Profile: ").append(OemCameraProfile.kind.name).append("\n\n")
 
         // 1. Device & Memory
@@ -280,6 +351,7 @@ object SelfTestRunner {
             if (am != null) {
                 val mi = ActivityManager.MemoryInfo()
                 am.getMemoryInfo(mi)
+                QuadBayerTools.updateSystemMemoryHint(mi.availMem, mi.lowMemory)
                 sb.append("System RAM: total=").append(mi.totalMem / (1024L * 1024L))
                     .append(" MB · avail=").append(mi.availMem / (1024L * 1024L))
                     .append(" MB · threshold=").append(mi.threshold / (1024L * 1024L))
@@ -325,7 +397,8 @@ object SelfTestRunner {
         } catch (t: Throwable) {
             "ERR(${t.javaClass.simpleName})"
         }
-        sb.append("com.vivo.gallery: ").append(vivoGalVisible).append("\n\n")
+        sb.append("com.vivo.gallery: ").append(vivoGalVisible).append('\n')
+        sb.append("Note: ACTION_VIEW image/* may resolve to com.android.filemanager on OriginOS; gallery button uses CATEGORY_APP_GALLERY -> com.vivo.gallery.\n\n")
 
         // 3. Luna.FR Safety Check
         sb.append("--- LUNA.FR SAFETY ---\n")

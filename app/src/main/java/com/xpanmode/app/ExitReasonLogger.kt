@@ -111,6 +111,7 @@ object ExitReasonLogger {
         val sb = StringBuilder()
         sb.append("=== Hassle Kam Diagnostics ===\n")
         sb.append("Time: ${timestamp()}\n")
+        sb.append("App: ${BuildConfig.VERSION_NAME} (versionCode=${BuildConfig.VERSION_CODE})\n")
         sb.append("Device: ${DeviceMarketName.resolve(ctx)} (${Build.MANUFACTURER} ${Build.MODEL} / ${Build.DEVICE})\n")
         sb.append("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n")
         sb.append("OEM Profile: ${OemCameraProfile.kind.name}\n")
