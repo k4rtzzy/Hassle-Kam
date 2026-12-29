@@ -44,6 +44,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("lens_fx", 0).coerceIn(0, 1)
         set(v) = sp.edit().putInt("lens_fx", v).apply()
 
+    /** Блокировка палитры цвета (Tone × Color), чтобы случайно не сбить настройку. */
+    var paletteLocked: Boolean
+        get() = sp.getBoolean("palette_locked", false)
+        set(v) = sp.edit().putBoolean("palette_locked", v).apply()
+
     /** Режим вертикального интерфейса (портретная ориентация): false = горизонтальный (по умолчанию), true = вертикальный (видоискатель сверху, управление снизу). */
     var portraitUi: Boolean
         get() = sp.getBoolean("portrait_ui", false)

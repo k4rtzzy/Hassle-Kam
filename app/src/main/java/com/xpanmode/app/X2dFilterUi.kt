@@ -207,14 +207,44 @@ class X2dFilterPopup(ctx: Context) : FrameLayout(ctx) {
  */
 class X2dPaletteCard(ctx: Context) : FrameLayout(ctx) {
     val panel = PalettePanel(ctx)
+    private val dn = resources.displayMetrics.density
     private var shownNow = false
+    private val lockScrim = android.view.View(ctx).apply {
+        background = GradientDrawable().apply {
+            setColor(0x78000000)
+            cornerRadius = 14f * dn
+        }
+        visibility = GONE
+        isClickable = true
+        isFocusable = true
+    }
+
+    /** Блокировка области выбора цвета: затемняет палитру и блокирует случайные касания. */
+    var locked: Boolean = false
+        set(v) {
+            if (field == v) return
+            field = v
+            applyLock()
+        }
 
     init {
         panel.setParts(showList = false, showPad = true, showRow = false, showSeek = false)
         panel.setPadFill()
         addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(lockScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         visibility = GONE
         isClickable = true
+        applyLock()
+    }
+
+    private fun applyLock() {
+        lockScrim.visibility = if (locked) VISIBLE else GONE
+        panel.animate().cancel()
+        panel.alpha = if (locked) 0.52f else 1f
+    }
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        return locked || super.onInterceptTouchEvent(ev)
     }
 
     /** Không có nền / viền riêng (giữ hàm để CameraLayout gọi chung khi đổi màu thân máy). */
@@ -223,6 +253,15 @@ class X2dPaletteCard(ctx: Context) : FrameLayout(ctx) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         pivotX = w.toFloat()
         pivotY = h.toFloat()
+    }
+
+    fun showImmediate() {
+        animate().cancel()
+        shownNow = true
+        visibility = VISIBLE
+        alpha = 1f
+        scaleX = 1f
+        scaleY = 1f
     }
 
     fun show() {

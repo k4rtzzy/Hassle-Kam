@@ -1007,6 +1007,16 @@ class MainActivity : Activity(), CameraController.Callback {
         }
         ui.gear.setOnClickListener { spin(ui.gear, 60f); openSettings() }
         ui.rotateBtn.setOnClickListener { spin(ui.rotateBtn, 90f); togglePortraitUi() }
+        ui.lockBtn.state = if (prefs.paletteLocked) 1 else 0
+        ui.x2dPadCard.locked = prefs.paletteLocked
+        ui.lockBtn.setOnClickListener {
+            val next = !prefs.paletteLocked
+            prefs.paletteLocked = next
+            ui.lockBtn.state = if (next) 1 else 0
+            ui.x2dPadCard.locked = next
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            toast(if (next) "Цвет заблокирован" else "Цвет разблокирован")
+        }
         // flash: tắt -> bật (chớp khi chụp) -> luôn bật (đèn sáng liên tục)
         ui.flash.state = prefs.flash
         ui.flash.setOnClickListener {

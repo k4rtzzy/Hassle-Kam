@@ -1845,6 +1845,7 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
         const val THEME = 3
         const val FLASH = 4
         const val ROTATE = 5
+        const val LOCK = 6
     }
 
     /** Chỉ dùng cho FLASH: 0 = tắt (tia chớp gạch chéo), 1 = bật (tia chớp viền), 2 = luôn bật (tia chớp đặc). */
@@ -1960,6 +1961,38 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
                 c.drawCircle(cx + kn[i] * r * 2f, y, r * 0.085f, p)
                 p.style = oldStyle
             }
+        } else if (kind == LOCK) {
+            // Замок для блокировки палитры цвета: state = 0 (открыт), state = 1 (закрыт / оранжевый)
+            val locked = state == 1
+            p.strokeWidth = r * 0.08f
+            p.strokeJoin = Paint.Join.ROUND
+            p.color = if (locked) ORANGE else p.color
+            val bw = r * 0.34f
+            val bh = r * 0.24f
+            val bodyTop = cy - r * 0.04f
+            val body = RectF(cx - bw, bodyTop, cx + bw, bodyTop + bh * 2f)
+            val oldStyle = p.style
+            if (locked) {
+                p.style = Paint.Style.FILL
+                c.drawRoundRect(body, r * 0.08f, r * 0.08f, p)
+                p.style = Paint.Style.STROKE
+            } else {
+                c.drawRoundRect(body, r * 0.08f, r * 0.08f, p)
+            }
+            val sr = r * 0.20f
+            val shackle = RectF(cx - sr, bodyTop - sr * 1.45f, cx + sr, bodyTop + sr * 0.55f)
+            if (locked) {
+                c.drawArc(shackle, 180f, 180f, false, p)
+                c.drawLine(cx - sr, bodyTop - sr * 0.45f, cx - sr, bodyTop + r * 0.02f, p)
+                c.drawLine(cx + sr, bodyTop - sr * 0.45f, cx + sr, bodyTop + r * 0.02f, p)
+            } else {
+                // Открытая дужка смещена вверх-вправо
+                val openShackle = RectF(cx - sr, bodyTop - sr * 1.75f, cx + sr, bodyTop + sr * 0.25f)
+                c.drawArc(openShackle, 180f, 180f, false, p)
+                c.drawLine(cx - sr, bodyTop - sr * 0.75f, cx - sr, bodyTop + r * 0.02f, p)
+            }
+            p.style = oldStyle
+            p.strokeJoin = Paint.Join.MITER
         } else if (kind == ROTATE) {
             // biểu tượng đổi hướng ngang / dọc (khóa tay, không tự xoay)
             p.strokeWidth = r * 0.075f
@@ -2007,7 +2040,7 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
         val cy = height / 2f
         val r = min(width, height) / 2f
         p.strokeCap = Paint.Cap.ROUND
-        if (classic && (kind == GEAR || kind == TOGGLE || kind == THEME || kind == FLASH || kind == ROTATE)) {
+        if (classic && (kind == GEAR || kind == TOGGLE || kind == THEME || kind == FLASH || kind == ROTATE || kind == LOCK)) {
             // nút tròn tối bóng viền mảnh, biểu tượng nét mảnh (theo ảnh mẫu)
             drawRefButton(c, p, cx, cy, r, resources.displayMetrics.density)
             p.style = Paint.Style.STROKE
@@ -5008,6 +5041,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
     val theme = IconButtonView(ctx, IconButtonView.THEME)
     val flash = IconButtonView(ctx, IconButtonView.FLASH)
     val rotateBtn = IconButtonView(ctx, IconButtonView.ROTATE)
+    val lockBtn = IconButtonView(ctx, IconButtonView.LOCK)
     val wm = WatermarkButtonView(ctx)
     val lutBtn = LutButtonView(ctx)
     val hdrBtn = HdrToggleButtonView(ctx)
@@ -5110,7 +5144,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         }
         // toàn bộ giao diện camera nằm trong `content` (thu nhỏ sang trái khi mở ngăn kéo); ngăn kéo + khay nằm đè lên trên
         // đặt letterbox169 phía trên lensFx để hiệu ứng Zoom Blur khi đổi cam luôn nằm gọn trong khung 16:9
-        for (v in listOf<View>(decor, x2dDecor, texture, freeze, deOverlay, starOverlay, fx, lensShutter, lensFx, letterbox169, frame, hud, focusBox, lunaFrame, hqFx, nightFx, leFx, panoFx, apertureHud, ev, ladder, pills, curtain, x2dPowerBeacon, shutter, keyAlbum, keyMenu, thumb, procPct, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, wm, lutBtn, starBtn, hdrBtn, led, proc, night, lever, keyFilter, keyTune, sideGear, sideFlash, dial, modeBtn, dialSwitch, x2dPadCard, x2dBoot, x2dCard, x2dPopup, modePopup, starPopup, fly)) {
+        for (v in listOf<View>(decor, x2dDecor, texture, freeze, deOverlay, starOverlay, fx, lensShutter, lensFx, letterbox169, frame, hud, focusBox, lunaFrame, hqFx, nightFx, leFx, panoFx, apertureHud, ev, ladder, pills, curtain, x2dPowerBeacon, shutter, keyAlbum, keyMenu, thumb, procPct, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, lockBtn, wm, lutBtn, starBtn, hdrBtn, led, proc, night, lever, keyFilter, keyTune, sideGear, sideFlash, dial, modeBtn, dialSwitch, x2dPadCard, x2dBoot, x2dCard, x2dPopup, modePopup, starPopup, fly)) {
             content.addView(v)
         }
         lever.visibility = GONE
@@ -5142,10 +5176,16 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         theme.visibility = if (cls && !x2d) VISIBLE else GONE
         if (!drawerOpen) drawer.visibility = GONE
         setBackgroundColor(if (cls) Theme.bgClassic else Theme.bgFull)
-        for (v in listOf<XView>(decor, x2dDecor, frame, focusBox, ev, ladder, pills, shutter, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, wm, lutBtn, hdrBtn, led, proc, night, lever, hud, keyFilter, keyTune, keyAlbum, keyMenu, sideGear, sideFlash, dial, modeBtn, dialSwitch)) v.classic = cls
+        for (v in listOf<XView>(decor, x2dDecor, frame, focusBox, ev, ladder, pills, shutter, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, lockBtn, wm, lutBtn, hdrBtn, led, proc, night, lever, hud, keyFilter, keyTune, keyAlbum, keyMenu, sideGear, sideFlash, dial, modeBtn, dialSwitch)) v.classic = cls
         decor.portraitUi = portraitUi
         rotateBtn.state = if (portraitUi) 1 else 0
         rotateBtn.visibility = VISIBLE
+        lockBtn.visibility = if (x2d && portraitUi) VISIBLE else GONE
+        if (x2d && portraitUi) {
+            x2dPadCard.showImmediate()
+        } else if (!x2dFilterOpen) {
+            x2dPadCard.hide(false)
+        }
         // thân máy X2D II: nền + thông tin màn hình + phím giả + bánh xe; các nút gốc (bộ lọc, chỉnh sửa) nằm dưới phím giả, trong suốt
         decor.visibility = if (x2d) GONE else VISIBLE
         x2dDecor.visibility = if (x2d) VISIBLE else GONE
@@ -5266,13 +5306,13 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
             x2dCard.alpha = 0f
             x2dCard.translationX = 18f * dn
             x2dCard.animate().alpha(1f).translationX(0f).setDuration(220).setInterpolator(DecelerateInterpolator(1.8f)).start()
-            x2dPadCard.show()
+            if (!(x2d && portraitUi)) x2dPadCard.show()
         } else {
             setX2dPopup(false)
             x2dCard.animate().alpha(0f).translationX(18f * dn).setDuration(150).setInterpolator(DecelerateInterpolator(1.4f))
                 .withEndAction { if (!x2dFilterOpen) { x2dCard.visibility = GONE; x2dCard.alpha = 1f; x2dCard.translationX = 0f } }
                 .start()
-            x2dPadCard.hide()
+            if (!(x2d && portraitUi)) x2dPadCard.hide()
         }
     }
 
@@ -5913,22 +5953,37 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         placeC(dial, gripCx, r1Y, dialW, dn * 30f)
         placeC(starBtn, dc.grip.right - dn * 32f, r1Y, lutD, lutD)
 
-        // Ряд 2 деки: кнопки фокусных расстояний (горизонтально) + кнопка режима съемки
-        val r2Y = r1Y + dn * 44f
+        // Ряд 2 деки: кнопки фокусных расстояний (14 / 35 / 85) + кнопка замочка справа от 85мм + режим съемки
+        val r2Y = r1Y + dn * 42f
         val n = pills.labels.size
         val mbW = dn * 104f
         val mbH = dn * 28f
-        val availPillsW = (dc.grip.width() - mbW - dn * 38f).coerceAtLeast(dn * 100f)
-        val fitScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.62f, 1.05f) else 1f
+        val lockD = dn * 32f
+        val availPillsW = (dc.grip.width() - mbW - lockD - dn * 44f).coerceAtLeast(dn * 96f)
+        val fitScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.62f, 1.0f) else 1f
         pills.sizeScale = fitScale
         val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
         val ph = pills.pillSize() + pills.pad() * 2f
-        placeC(pills, dc.grip.left + dn * 14f + pw / 2f, r2Y, pw, ph)
-        placeC(modeBtn, dc.grip.right - dn * 14f - mbW / 2f, r2Y, mbW, mbH)
+        val pillsLeft = dc.grip.left + dn * 12f
+        placeC(pills, pillsLeft + pw / 2f, r2Y, pw, ph)
+        lockBtn.visibility = VISIBLE
+        placeC(lockBtn, pillsLeft + pw + dn * 8f + lockD / 2f, r2Y, lockD, lockD)
+        placeC(modeBtn, dc.grip.right - dn * 12f - mbW / 2f, r2Y, mbW, mbH)
 
-        // Ряд 3 деки: EV⇄MF (слева) · Кнопка спуска (центр) · Гравировка (справа)
-        val r3Y = (r2Y + gripB) * 0.52f
-        val shSz = min(dn * 82f, (gripB - r2Y) * 0.66f) / 0.92f
+        // Ряд 3 деки (ВСЕГДА ВИДИМЫЙ, НА ВСЮ ШИРИНУ): панель выбора цвета Tone × Color
+        val padTop = r2Y + max(ph, mbH) * 0.5f + dn * 10f
+        val availBelowPad = (gripB - padTop).coerceAtLeast(dn * 140f)
+        val padH = (availBelowPad * 0.44f).coerceIn(dn * 86f, dn * 118f)
+        val padL = dc.grip.left + dn * 12f
+        val padR = dc.grip.right - dn * 12f
+        place(x2dPadCard, padL, padTop, padR, padTop + padH)
+        x2dPadCard.showImmediate()
+
+        // Ряд 4 деки (ВНИЗУ ПОД ПАЛИТРОЙ): EV⇄MF (слева) · Кнопка спуска (центр) · Гравировка X2D II (справа)
+        val botZoneTop = padTop + padH + dn * 6f
+        val botZoneH = (gripB - botZoneTop).coerceAtLeast(dn * 72f)
+        val r3Y = botZoneTop + botZoneH * 0.5f
+        val shSz = min(dn * 78f, botZoneH * 0.84f) / 0.92f
         x2dPowerBeacon.buttonRadius = shSz * 0.5f * 0.92f
         val beaconSz = shSz * 2.08f
         placeC(x2dPowerBeacon, gripCx, r3Y, beaconSz, beaconSz)
@@ -5937,7 +5992,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         val dsd = dn * 38f
         placeC(dialSwitch, dc.grip.left + dn * 40f, r3Y, dsd, dsd)
 
-        val engW = min(dn * 70f, dc.grip.width() * 0.20f)
+        val engW = min(dn * 68f, dc.grip.width() * 0.20f)
         val engH = engW * 110f / 132f
         val engCx = dc.grip.right - dn * 40f
         dc.engrave.set(engCx - engW / 2f, r3Y - engH / 2f, engCx + engW / 2f, r3Y + engH / 2f)
@@ -5951,21 +6006,12 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         starPopup.gripRect.set(dc.grip)
         starPopup.anchor.set(starBtn.left.toFloat(), starBtn.top.toFloat(), starBtn.right.toFloat(), starBtn.bottom.toFloat())
 
-        // Настройка цвета (x2dPadCard) — внизу в кожаной деке, НЕ на видоискателе!
         val cardW = dn * 144f
         val cardH = dn * 44f
         val cardCx = dc.grip.right - dn * 12f - cardW / 2f
         val cardCy = r2Y
         placeC(x2dCard, cardCx, cardCy, cardW, cardH)
         place(x2dPopup, cardCx - cardW / 2f, cardCy + cardH / 2f + dn * 5f, cardCx + cardW / 2f, (gripB - dn * 6f).coerceAtLeast(cardCy + cardH))
-
-        val padAvailW = (cardCx - cardW / 2f - dc.grip.left - dn * 20f).coerceAtLeast(dn * 126f)
-        val padAvailH = (gripB - r1Y - dn * 28f).coerceAtLeast(dn * 112f)
-        val pcW = min(padAvailW, padAvailH / 0.80f).coerceIn(dn * 120f, dn * 168f)
-        val pcH = pcW * 0.80f
-        val pcLeft = dc.grip.left + dn * 12f
-        val pcBot = gripB - dn * 10f
-        place(x2dPadCard, pcLeft, pcBot - pcH, pcLeft + pcW, pcBot)
 
         placeTail(w, h, gripCx, r3Y, shSz * 0.92f, shSz * 0.92f * 0.30f)
     }
