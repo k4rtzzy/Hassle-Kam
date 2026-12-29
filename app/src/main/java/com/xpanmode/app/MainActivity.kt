@@ -693,7 +693,7 @@ class MainActivity : Activity(), CameraController.Callback {
         }
         val key = prefs.entryKey
         selected = entries.indexOfFirst { it.key == key }.takeIf { it >= 0 }
-            ?: entries.indices.minByOrNull { abs(entries[it].ratio - 1f) } ?: 0
+            ?: LensRepository.defaultEntryIndex(entries, DeviceMarketName.isVivoX200Ultra())
         ui.ladder.labels = entries.map { it.ratioLabel }
         ui.pills.labels = entries.map { it.mmLabel }
         syncSel()

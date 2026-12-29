@@ -323,4 +323,15 @@ class HassleKamUnitTests {
         assertTrue(SelfTestRunner.predictUpBranch(hasRawSize = false, hasHqSize = false).contains("rawSize == null"))
         assertTrue(SelfTestRunner.predictUpBranch(hasRawSize = true, hasHqSize = false, upDeviceIsp = true).contains("upDeviceIsp=true"))
     }
+
+    @Test
+    fun deviceMarketName_mapsVivoX200UltraOverrides() {
+        assertEquals("vivo X200 Ultra", DeviceMarketName.overrideFor("V2454A"))
+        assertEquals("vivo X200 Ultra", DeviceMarketName.overrideFor("V2454DA"))
+        assertEquals("vivo X200 Ultra", DeviceMarketName.overrideFor(" v2454a "))
+        assertNull(DeviceMarketName.overrideFor("SM-S928B"))
+        assertTrue(DeviceMarketName.isVivoX200Ultra("V2454A"))
+        assertTrue(DeviceMarketName.isVivoX200Ultra("V2454DA"))
+        assertFalse(DeviceMarketName.isVivoX200Ultra("24031PN0DC"))
+    }
 }

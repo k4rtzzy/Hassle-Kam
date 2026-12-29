@@ -9,7 +9,9 @@ import androidx.exifinterface.media.ExifInterface
 object ExifSanitizer {
     fun sanitize(exif: ExifInterface, softwareLabel: String? = null) {
         val make = Build.MANUFACTURER?.takeIf { it.isNotBlank() } ?: "Android"
-        val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: make
+        val model = DeviceMarketName.overrideFor(Build.MODEL)
+            ?: Build.MODEL?.takeIf { it.isNotBlank() }
+            ?: make
         if (exif.getAttribute(ExifInterface.TAG_MAKE).isNullOrBlank()) {
             exif.setAttribute(ExifInterface.TAG_MAKE, make)
         }

@@ -318,6 +318,16 @@ class LensRepository(ctx: Context) {
             hasRaw10: Boolean,
             hasHighTierPeer: Boolean
         ): Boolean = eq35 < 40f && !hasOis && !hasRaw10 && rawSizeMp > 0f && rawSizeMp < 3.0f && hasHighTierPeer
+
+        /** Pure helper: picks default lens index (prefers ~35mm on vivo X200 Ultra, otherwise 1x). */
+        fun defaultEntryIndex(entries: List<ZoomEntry>, prefer35mm: Boolean): Int {
+            if (entries.isEmpty()) return 0
+            if (prefer35mm) {
+                val idx35 = entries.indices.minByOrNull { abs(entries[it].lens.eq35 - 35f) }
+                if (idx35 != null) return idx35
+            }
+            return entries.indices.minByOrNull { abs(entries[it].ratio - 1f) } ?: 0
+        }
     }
 
     private fun hasRaw10(id: String): Boolean {
@@ -364,9 +374,14 @@ class LensRepository(ctx: Context) {
     }
 
     fun entries(): List<ZoomEntry> {
-        val vis = lenses.filter { !it.hidden }.sortedBy { it.eq35 }
+        val isX200U = DeviceMarketName.isVivoX200Ultra()
+        val vis = lenses.filter { !it.hidden && !(isX200U && it.id == "7") }.sortedBy { it.eq35 }
         if (vis.isEmpty()) return emptyList()
-        val main = vis.minByOrNull { abs(it.eq35 - 24f) }!!
+        val main = if (isX200U) {
+            vis.minByOrNull { abs(it.eq35 - 35f) }!!
+        } else {
+            vis.minByOrNull { abs(it.eq35 - 24f) }!!
+        }
         val out = ArrayList<ZoomEntry>()
         for (l in vis) out.add(entry(l, 1f, main))
 

@@ -18,6 +18,23 @@ object DeviceMarketName {
 
     private val bg = Executors.newSingleThreadExecutor()
 
+    private val OVERRIDES = mapOf(
+        "V2454A" to "vivo X200 Ultra",
+        "V2454DA" to "vivo X200 Ultra"
+    )
+
+    /** Direct synchronous override for known flagship model codes (works before JSON cache warms up). */
+    fun overrideFor(model: String?): String? {
+        val key = model?.trim()?.uppercase(Locale.ROOT) ?: return null
+        return OVERRIDES[key]
+    }
+
+    /** True on vivo X200 Ultra (V2454A / V2454DA). */
+    fun isVivoX200Ultra(model: String? = Build.MODEL): Boolean {
+        val key = model?.trim()?.uppercase(Locale.ROOT) ?: return false
+        return key == "V2454A" || key == "V2454DA"
+    }
+
     @Volatile
     private var resolved: String? = null
 
@@ -41,6 +58,7 @@ object DeviceMarketName {
 
     private fun fallbackName(): String {
         val model = Build.MODEL?.trim().orEmpty()
+        overrideFor(model)?.let { return it }
         val brand = (Build.MANUFACTURER ?: Build.BRAND ?: "").trim()
         return when {
             brand.isNotEmpty() && model.isNotEmpty() -> "$brand $model"
@@ -70,6 +88,7 @@ object DeviceMarketName {
 
     /** Non-blocking getter: returns cached/resolved name immediately, or manufacturer+model fallback while warming up. */
     fun resolve(ctx: Context? = null): String {
+        overrideFor(Build.MODEL)?.let { return it }
         resolved?.let { return it }
         if (ctx != null) {
             val app = ctx.applicationContext
@@ -91,6 +110,17 @@ object DeviceMarketName {
 
     private fun computeAndCache(app: Context, sig: String): String {
         val model = Build.MODEL?.trim().orEmpty()
+        overrideFor(model)?.let { fixed ->
+            try {
+                app.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_SIG, sig)
+                    .putString(KEY_NAME, fixed)
+                    .apply()
+            } catch (_: Throwable) {
+            }
+            return fixed
+        }
         val brand = (Build.MANUFACTURER ?: Build.BRAND ?: "").trim()
         val found = if (model.isNotEmpty()) lookup(app, brand, model) else null
         val display = if (!found.isNullOrBlank()) {

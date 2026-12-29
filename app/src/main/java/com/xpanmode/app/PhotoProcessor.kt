@@ -80,11 +80,7 @@ object PhotoProcessor {
         else -> ExifInterface.ORIENTATION_NORMAL
     }
 
-    fun defaultDeviceName(): String {
-        val man = Build.MANUFACTURER ?: ""
-        val model = Build.MODEL ?: ""
-        return if (model.startsWith(man, ignoreCase = true)) model else "${man.uppercase(Locale.US)} ${model}"
-    }
+    fun defaultDeviceName(): String = DeviceMarketName.resolve()
 
     /**
      * Cắt khung 65:24 từ ảnh gốc độ phân giải tối đa (chỉ giải mã đúng vùng cần), áp bộ lọc,
