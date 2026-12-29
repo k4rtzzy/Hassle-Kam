@@ -723,43 +723,13 @@ class LaunchIntroView(
             .start()
     }
 
-    /** Bước Tham gia nhóm (dùng chung giao diện với Cài đặt) hiện ngay trước khi chọn chế độ chụp. */
     private fun showUpdateQrStep() {
-        IntroSfx.playUpdatePopup()
         featureTourView?.let { tour ->
-            tour.animate()
-                .alpha(0f)
-                .setDuration(260L)
-                .withEndAction {
-                    tour.stopAndCleanup()
-                    removeView(tour)
-                    featureTourView = null
-                }
-                .start()
+            tour.stopAndCleanup()
+            removeView(tour)
+            featureTourView = null
         }
-
-        val rootQr = CommunityGroup.buildView(context, tr("Xong")) {
-            IntroSfx.playLangTick()
-            showModePickerOverlay()
-        }
-
-        rootQr.alpha = 0f
-        rootQr.scaleX = 0.94f
-        rootQr.scaleY = 0.94f
-        rootQr.translationY = dpf(20f)
-        updateQrOverlay = rootQr
-        val insertIdx = indexOfChild(modeOverlay).coerceAtLeast(0)
-        addView(rootQr, insertIdx, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        rootQr.requestApplyInsets()
-        rootQr.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .translationY(0f)
-            .setStartDelay(100L)
-            .setDuration(320L)
-            .setInterpolator(DecelerateInterpolator(2.2f))
-            .start()
+        showModePickerOverlay()
     }
 
     private fun showModePickerOverlay() {

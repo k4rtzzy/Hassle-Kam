@@ -968,16 +968,6 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
         dismissPopup = dismissFn
     }
 
-    private fun openUpdateQrDialog() {
-        var dismissPopup: ((() -> Unit) -> Unit)? = null
-        val root = CommunityGroup.buildView(context, tr("Đóng")) {
-            dismissPopup?.invoke {}
-        }
-        val (_, dismissFn) = showAnimatedFullscreenDialog(root)
-        dismissPopup = dismissFn
-        root.requestApplyInsets()
-    }
-
     // ------------------------------------------------------------------ dựng giao diện
 
     private fun build() {
@@ -1010,19 +1000,6 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
         t2.setTextColor(sub)
         titles.addView(t2)
         bar.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val updBtn = TextView(context)
-        updBtn.text = tr("Tham gia nhóm")
-        updBtn.textSize = 13f
-        updBtn.typeface = Typeface.DEFAULT_BOLD
-        updBtn.setTextColor(ORANGE)
-        updBtn.gravity = Gravity.CENTER
-        updBtn.background = rounded(cardBg, 20f, 1.2f, 0x99F47B20.toInt())
-        updBtn.setPadding(dp(14f), 0, dp(14f), 0)
-        updBtn.setOnClickListener { openUpdateQrDialog() }
-        updBtn.pressFeedback(0.92f, false)
-        val updLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40f))
-        updLp.rightMargin = dp(8f)
-        bar.addView(updBtn, updLp)
         val done = TextView(context)
         done.text = "Xong"
         done.textSize = 14f
