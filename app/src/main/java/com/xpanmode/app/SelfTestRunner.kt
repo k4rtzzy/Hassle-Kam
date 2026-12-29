@@ -35,6 +35,9 @@ object SelfTestRunner {
 
     private const val TRACE_PREFS = "xpan_last_trace"
     private const val KEY_TRACE_TEXT = "last_trace_v1"
+    private const val KEY_TRACE_RING = "trace_ring_v1"
+    const val MAX_TRACE_HISTORY = 8
+    private const val MAX_RING_PERSIST_CHARS = 5800
 
     /** Pure-primitive/string trace of the most recent capture attempt (in-memory + persisted snapshot). */
     data class LastCaptureTrace(
@@ -68,8 +71,13 @@ object SelfTestRunner {
     @Volatile
     private var lastTrace: LastCaptureTrace = LastCaptureTrace()
 
+    private val traceHistory = ArrayList<LastCaptureTrace>(MAX_TRACE_HISTORY)
+
     @Volatile
     private var persistedTraceText: String = ""
+
+    @Volatile
+    private var persistedRingText: String = ""
 
     @Volatile
     private var busyBlockedCount: Int = 0
@@ -77,6 +85,41 @@ object SelfTestRunner {
     private val traceLock = Any()
 
     fun getLastCaptureTrace(): LastCaptureTrace = lastTrace
+
+    /** Pure ring-buffer helper (newest last, evicts oldest when size exceeds [maxSize]). */
+    fun appendToRingBuffer(
+        history: List<LastCaptureTrace>,
+        entry: LastCaptureTrace,
+        maxSize: Int = MAX_TRACE_HISTORY
+    ): List<LastCaptureTrace> {
+        val next = ArrayList<LastCaptureTrace>(history.size + 1)
+        next.addAll(history)
+        next.add(entry)
+        val cap = maxSize.coerceAtLeast(1)
+        while (next.size > cap) next.removeAt(0)
+        return next
+    }
+
+    /** Pure one-line compact formatter for ring-buffer history entries. */
+    fun formatCompactTraceLine(t: LastCaptureTrace): String {
+        val errTag = if (t.lastError.isNotBlank()) " ERR=${t.lastError.take(60)}" else ""
+        return "${t.timestamp} | id=${t.lensId.ifBlank { "?" }} | ${t.mode.ifBlank { "?" }} | " +
+            "f=${t.framesCaptured}/${t.framesMerged} | ${t.inputRes.ifBlank { "?" }}->${t.jpgRes.ifBlank { "?" }} " +
+            "(${formatBytesDual(t.jpgSizeBytes)}) | DNG=${t.dngInfo.ifBlank { "off" }} | ${t.durationMs}ms | " +
+            "heap ${t.heapBeforeMb}->${t.heapAfterMb}MB | sys ${t.availMemBeforeMb}->${t.availMemAfterMb}MB$errTag"
+    }
+
+    /** Pure formatter for the 8-shot ring buffer history (newest first). */
+    fun formatTraceHistory(history: List<LastCaptureTrace>): String = buildString {
+        append("=== CAPTURE HISTORY (last ").append(history.size).append('/').append(MAX_TRACE_HISTORY).append(") ===\n")
+        if (history.isEmpty()) {
+            append("(no history recorded yet)\n")
+            return@buildString
+        }
+        for (entry in history.asReversed()) {
+            append("• ").append(formatCompactTraceLine(entry)).append('\n')
+        }
+    }
 
     private fun nowStamp(): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
@@ -100,16 +143,38 @@ object SelfTestRunner {
         }
     }
 
-    private fun persistTraceLocked(ctx: Context?, trace: LastCaptureTrace) {
+    private fun persistTraceLocked(ctx: Context?, trace: LastCaptureTrace, appendRing: Boolean = false) {
+        if (appendRing && !trace.isEmpty()) {
+            val updated = appendToRingBuffer(traceHistory, trace, MAX_TRACE_HISTORY)
+            traceHistory.clear()
+            traceHistory.addAll(updated)
+        }
         if (ctx == null) return
         try {
             val text = sanitizeReport(formatLastCaptureTrace(trace)).take(1000)
+            val ringText = sanitizeReport(formatTraceHistory(traceHistory)).take(MAX_RING_PERSIST_CHARS)
             persistedTraceText = text
+            persistedRingText = ringText
             ctx.applicationContext.getSharedPreferences(TRACE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_TRACE_TEXT, text)
+                .putString(KEY_TRACE_RING, ringText)
                 .apply()
         } catch (_: Throwable) {
+        }
+    }
+
+    fun loadPersistedRingText(ctx: Context?): String {
+        if (persistedRingText.isNotBlank()) return persistedRingText
+        if (ctx == null) return ""
+        return try {
+            val saved = ctx.applicationContext.getSharedPreferences(TRACE_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_TRACE_RING, "")
+                .orEmpty()
+            persistedRingText = saved
+            saved
+        } catch (_: Throwable) {
+            ""
         }
     }
 
@@ -193,7 +258,7 @@ object SelfTestRunner {
                 availMemAfterMb = avail,
                 lastError = message.ifBlank { "Capture error" }
             )
-            persistTraceLocked(ctx, lastTrace)
+            persistTraceLocked(ctx, lastTrace, appendRing = true)
         }
     }
 
@@ -235,7 +300,7 @@ object SelfTestRunner {
                 availMemAfterMb = avail,
                 lastError = errStr
             )
-            persistTraceLocked(ctx, lastTrace)
+            persistTraceLocked(ctx, lastTrace, appendRing = true)
         }
     }
 
@@ -303,7 +368,7 @@ object SelfTestRunner {
         val t0 = SystemClock.elapsedRealtime()
         val sb = StringBuilder(8192)
 
-        // 0. Last capture trace at the very top (falls back to persisted trace across LOW_MEMORY kills)
+        // 0. Last capture trace + 8-slot ring buffer history (falls back to persisted across LOW_MEMORY kills)
         if (!lastTrace.isEmpty()) {
             sb.append(formatLastCaptureTrace(lastTrace)).append('\n')
         } else {
@@ -313,6 +378,12 @@ object SelfTestRunner {
             } else {
                 sb.append(formatLastCaptureTrace(lastTrace)).append('\n')
             }
+        }
+        val ringSnap = synchronized(traceLock) {
+            if (traceHistory.isNotEmpty()) formatTraceHistory(traceHistory) else loadPersistedRingText(app)
+        }
+        if (ringSnap.isNotBlank()) {
+            sb.append(ringSnap).append('\n')
         }
 
         sb.append("=== HASSLE KAM SELF-TEST ===\n")
@@ -445,7 +516,7 @@ object SelfTestRunner {
         sb.append("CameraRouting.failedLensIds: ")
             .append(if (failedIds.isEmpty()) "none" else failedIds.joinToString()).append('\n')
         val qbMode = try { QuadBayerTools.getMode(app) } catch (_: Throwable) { QuadBayerTools.MODE_AUTO }
-        val qbSafeMb = try { QuadBayerTools.safeMaxBytes() / (1024L * 1024L) } catch (_: Throwable) { -1L }
+        val qbSafeMb = try { QuadBayerTools.safeMaxBytes(app) / (1024L * 1024L) } catch (_: Throwable) { -1L }
         sb.append("QuadBayerTools: mode=").append(QuadBayerTools.modeLabel(qbMode))
             .append(" (").append(qbMode).append(") · safeMaxBytes=").append(qbSafeMb)
             .append(" MB · lastSkipReason='").append(QuadBayerTools.lastSkipReason).append("'\n\n")
@@ -488,8 +559,15 @@ object SelfTestRunner {
                     String.format(Locale.US, "%.2fµm", (l.sensorW / arrSz.width) * 1000f)
                 } else "?"
                 val upBranch = predictUpBranch(l.rawSize != null, hz != null, upDeviceIsp = false)
+                val estAttempt = when {
+                    l.standalone -> 0
+                    l.parentId != null -> 1
+                    else -> 2
+                }
                 sb.append("• id=").append(l.id)
-                    .append(" phys=").append(l.parentId ?: "standalone")
+                    .append(" standalone=").append(l.standalone)
+                    .append(" phys=").append(l.parentId ?: "none")
+                    .append(" attempt=").append(estAttempt)
                     .append(" logical=").append(isLogical)
                     .append(" hidden=").append(l.hidden)
                     .append('\n')

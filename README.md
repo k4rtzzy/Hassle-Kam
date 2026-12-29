@@ -1,6 +1,6 @@
 # Hassle Kam (XPAN Mode) — Enhanced Build
 
-Камера для Android в стиле **Hasselblad XPan (65:24)** и **X2D II (4:3 / 16:9)** на базе `8.1 New Year beta 2 (fix 1)` (`versionCode 77`), доработанная перенесёнными решениями из **AGC GCam 11.1** для большей стабильности на многомодульных флагманах (в частности **Vivo X200 Ultra**).
+Камера для Android в стиле **Hasselblad XPan (65:24)** и **X2D II (4:3 / 16:9)** на базе `8.1 New Year beta 2 (fix 2)` (`versionCode 78`), доработанная перенесёнными решениями из **AGC GCam 11.1** для большей стабильности на многомодульных флагманах (в частности **Vivo X200 Ultra**).
 
 > **Скачать готовый APK:** [GitHub Releases](https://github.com/k4rtzzy/Hassle-Kam/releases/latest)
 
@@ -66,7 +66,7 @@
 3. Готовый подписанный APK появится в:
 
    ```
-   app/build/outputs/apk/release/Hassle Kam. 8.1 New Year beta 2 (fix 1).apk
+   app/build/outputs/apk/release/Hassle Kam. 8.1 New Year beta 2 (fix 2).apk
    ```
 
 *(В проекте также настроен GitHub Actions workflow `.github/workflows/build.yml`. Правила разработки и обязательной публикации релизов зафиксированы в [AGENTS.md](AGENTS.md).)*

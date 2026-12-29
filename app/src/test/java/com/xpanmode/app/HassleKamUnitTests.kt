@@ -233,36 +233,77 @@ class HassleKamUnitTests {
 
     @Test
     fun lensRepository_hidesLowTierAuxLensWhenRaw10PeersExist() {
-        // V2454A id=7: standalone=true, no OIS, rawSize=1920x1080 (~2.07MP), RAW16 only
+        // Exact specs from V2454A (vivo X200 Ultra) Self-Test report:
+        // id=7: 28mm f/2.2, 5.3MP, rawSize=1920x1080 (~2.07MP), OIS=false, RAW10=false
+        // Must be hidden regardless of whether HAL marked it standalone or probed
         assertTrue(
             LensRepository.isLowTierAuxLens(
-                standalone = true,
+                eq35 = 28f,
                 hasOis = false,
                 rawSizeMp = 1920f * 1080f / 1_000_000f,
                 hasRaw10 = false,
-                hasHighTierRaw10Peer = true
+                hasHighTierPeer = true
             )
         )
-        // V2454A id=3 (35mm) / id=4 (14mm) / id=5 (85mm): must NOT be hidden
+        // id=4 (14mm ultra-wide): keep visible
         assertFalse(
             LensRepository.isLowTierAuxLens(
-                standalone = true,
-                hasOis = true,
-                rawSizeMp = 12.5f,
-                hasRaw10 = true,
-                hasHighTierRaw10Peer = true
-            )
-        )
-        // Ultrawide without OIS but with RAW10 and >=12MP: must NOT be hidden
-        assertFalse(
-            LensRepository.isLowTierAuxLens(
-                standalone = true,
+                eq35 = 14f,
                 hasOis = false,
-                rawSizeMp = 12.5f,
+                rawSizeMp = 4096f * 3072f / 1_000_000f,
                 hasRaw10 = true,
-                hasHighTierRaw10Peer = true
+                hasHighTierPeer = true
             )
         )
+        // id=3 (35mm main): keep visible
+        assertFalse(
+            LensRepository.isLowTierAuxLens(
+                eq35 = 35f,
+                hasOis = true,
+                rawSizeMp = 4096f * 3072f / 1_000_000f,
+                hasRaw10 = true,
+                hasHighTierPeer = true
+            )
+        )
+        // id=5 (85mm periscope): keep visible
+        assertFalse(
+            LensRepository.isLowTierAuxLens(
+                eq35 = 85f,
+                hasOis = true,
+                rawSizeMp = 4080f * 3060f / 1_000_000f,
+                hasRaw10 = true,
+                hasHighTierPeer = true
+            )
+        )
+    }
+
+    @Test
+    fun selfTestRunner_ringBufferEvictsOldestAt8() {
+        var ring: List<SelfTestRunner.LastCaptureTrace> = emptyList()
+        for (i in 1..10) {
+            val t = SelfTestRunner.LastCaptureTrace(
+                timestamp = "2026-12-29 10:00:${String.format(java.util.Locale.US, "%02d", i)}",
+                lensId = "3",
+                mode = if (i == 10) "Normal" else "HQ RAW",
+                framesCaptured = 1,
+                framesMerged = 1,
+                inputRes = "4096x3072",
+                jpgRes = "4096x3072",
+                jpgSizeBytes = 3_010_000L,
+                durationMs = 724L
+            )
+            ring = SelfTestRunner.appendToRingBuffer(ring, t)
+        }
+        assertEquals(SelfTestRunner.MAX_TRACE_HISTORY, ring.size)
+        // Oldest entries (01, 02) must be evicted; newest (10) first in formatted output
+        val text = SelfTestRunner.formatTraceHistory(ring)
+        assertFalse(text.contains("10:00:01"))
+        assertFalse(text.contains("10:00:02"))
+        assertTrue(text.contains("10:00:03"))
+        assertTrue(text.contains("10:00:10"))
+        assertTrue(text.contains("f=1/1"))
+        assertTrue(text.contains("4096x3072->4096x3072"))
+        assertTrue(text.contains("3.01 MB"))
     }
 
     @Test

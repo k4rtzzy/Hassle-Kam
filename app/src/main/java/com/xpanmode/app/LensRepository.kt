@@ -307,17 +307,17 @@ class LensRepository(ctx: Context) {
 
     companion object {
         /**
-         * Pure filter helper for unit tests: hides auxiliary low-tier standalone sensors
-         * (e.g. V2454A id=7: 28mm f/2.2, 5.3MP, rawSize=1920x1080 ~2MP, no OIS, RAW16 only)
-         * when the device already exposes real >=12MP RAW10 lenses.
+         * Pure filter helper for unit tests: hides auxiliary low-tier sensors
+         * (e.g. V2454A id=7: 28mm f/2.2, 5.3MP, rawSize=1920x1080 ~2.07MP, no OIS, RAW16 only)
+         * regardless of whether the camera HAL reported it as standalone or probed.
          */
         fun isLowTierAuxLens(
-            standalone: Boolean,
+            eq35: Float,
             hasOis: Boolean,
             rawSizeMp: Float,
             hasRaw10: Boolean,
-            hasHighTierRaw10Peer: Boolean
-        ): Boolean = standalone && !hasOis && !hasRaw10 && rawSizeMp > 0f && rawSizeMp < 3.0f && hasHighTierRaw10Peer
+            hasHighTierPeer: Boolean
+        ): Boolean = eq35 < 40f && !hasOis && !hasRaw10 && rawSizeMp > 0f && rawSizeMp < 3.0f && hasHighTierPeer
     }
 
     private fun hasRaw10(id: String): Boolean {
@@ -331,11 +331,15 @@ class LensRepository(ctx: Context) {
             l.hidden = true
             l.note = tr("ẩn: độ phân giải thấp (mono/macro/depth)")
         }
-        val hasGoodRaw10Peer = lenses.any { !it.hidden && it.megapixels >= 12f && hasRaw10(it.id) }
+        val hasGoodPeer = lenses.any {
+            if (it.hidden || it.megapixels < 12f) return@any false
+            val rMp = it.rawSize?.let { sz -> sz.width.toLong() * sz.height / 1_000_000f } ?: 0f
+            hasRaw10(it.id) || rMp >= 10f
+        }
         for (l in lenses) {
             if (l.hidden) continue
             val rawMp = l.rawSize?.let { it.width.toLong() * it.height / 1_000_000f } ?: 0f
-            if (isLowTierAuxLens(l.standalone, l.hasOis, rawMp, hasRaw10(l.id), hasGoodRaw10Peer)) {
+            if (isLowTierAuxLens(l.eq35, l.hasOis, rawMp, hasRaw10(l.id), hasGoodPeer)) {
                 l.hidden = true
                 l.note = tr("ẩn: cảm biến phụ không OIS / RAW thấp")
             }

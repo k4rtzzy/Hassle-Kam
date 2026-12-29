@@ -50,7 +50,18 @@ object QuadBayerTools {
      * When system RAM headroom is healthy (>= 1 GB free and !lowMemory), allows up to 96-128 MB
      * even if the Java heap hasn't been GC'd yet after a previous shot.
      */
-    fun safeMaxBytes(): Long {
+    fun safeMaxBytes(ctx: Context? = null): Long {
+        if (ctx != null) {
+            try {
+                val am = ctx.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                if (am != null) {
+                    val mi = android.app.ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(mi)
+                    updateSystemMemoryHint(mi.availMem, mi.lowMemory)
+                }
+            } catch (_: Throwable) {
+            }
+        }
         val rt = Runtime.getRuntime()
         val maxMem = rt.maxMemory()
         val freeHeadroom = maxMem - (rt.totalMemory() - rt.freeMemory())

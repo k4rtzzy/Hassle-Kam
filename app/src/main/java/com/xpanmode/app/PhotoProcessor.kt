@@ -160,9 +160,14 @@ object PhotoProcessor {
 
     fun process(ctx: Context, shot: CameraController.ShotResult, filter: XpanFilter, prefs: Prefs, progress: ((Int) -> Unit)? = null): Saved {
         liveTL.remove()
+        MultiFrame.lastUsed = 0
         val traceT0 = android.os.SystemClock.elapsedRealtime()
         val inFmt = if (shot.rawIn != null) "RAW_SENSOR" else "JPEG"
-        val inRes = shot.rawIn?.let { "${it.w}x${it.h}" } ?: ""
+        val inRes = shot.rawIn?.let { "${it.w}x${it.h}" } ?: try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(shot.jpeg.absolutePath, opts)
+            if (opts.outWidth > 0 && opts.outHeight > 0) "${opts.outWidth}x${opts.outHeight}" else ""
+        } catch (_: Throwable) { "" }
         val capturedCount = if (shot.rawIn != null) shot.rawIn.files.size else (1 + shot.extra.size + shot.hdrExtra.size)
         val saved = try {
             processCore(ctx, shot, filter, prefs, progress)
@@ -195,7 +200,7 @@ object PhotoProcessor {
         val dngInfo = shot.dng?.takeIf { it.exists() }?.let {
             String.format(java.util.Locale.US, "%.2f MB", it.length() / 1_000_000.0)
         } ?: "off/skipped"
-        val mergedCount = MultiFrame.lastUsed.coerceAtLeast(1)
+        val mergedCount = if (MultiFrame.lastUsed > 0) MultiFrame.lastUsed else 1
         SelfTestRunner.recordCaptureComplete(
             ctx = ctx,
             inputFormat = inFmt,
