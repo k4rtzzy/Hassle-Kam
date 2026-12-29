@@ -4150,6 +4150,9 @@ class HdrToggleButtonView(ctx: Context) : XView(ctx) {
     /** true trên giao diện X2D II (nút tròn kim loại tối bên cạnh trái, đồng bộ với nút Flash). */
     var x2dStyle = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** Поворот текста на -90° в x2dStyle (выключается в вертикальном режиме). */
+    var rotateText = true
+        set(v) { if (field != v) { field = v; invalidate() } }
     var shapeW = 0f
     var shapeH = 0f
 
@@ -4220,7 +4223,7 @@ class HdrToggleButtonView(ctx: Context) : XView(ctx) {
 
         // Vẽ nội dung chữ HDR + (AUTO hoặc nét gạch chéo) trong lớp riêng để dùng PorterDuff.Mode.CLEAR tách nét hoàn hảo
         val layer = c.saveLayer(0f, 0f, w, h, null)
-        if (x2dStyle) {
+        if (x2dStyle && rotateText) {
             c.rotate(-90f, box.centerX(), box.centerY())
         }
         val hdrSize = d(if (x2dStyle) 10.6f else 11.2f)
@@ -5162,6 +5165,8 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         // nút menu (XPAN → X2D II) và đồng hồ xử lí nằm dọc trong phím thứ tư (горизонтально в портретном режиме)
         wm.rotation = if (x2d && !portraitUi) -90f else 0f
         proc.rotation = if (x2d && !portraitUi) -90f else 0f
+        keyMenu.horizontal = portraitUi
+        hdrBtn.rotateText = !(x2d && portraitUi)
         proc.x2dStyle = x2d
         shutter.x2dStyle = x2d
         if (!x2d) {
@@ -5813,32 +5818,33 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         dc.unit = s
         dc.body.set(0f, 0f, w, h)
 
-        // Верхняя полоса боковых кнопок (Настройки, Вспышка, HDR, Поворот)
-        val topY = ay + dn * 24f
-        val sideD = dn * 32f
-        sideGear.shapeW = dn * 46f
-        sideGear.shapeH = dn * 24f
-        placeC(sideGear, ax + dn * 36f, topY, dn * 50f, dn * 30f)
-        sideFlash.shapeW = dn * 28f
-        sideFlash.shapeH = dn * 28f
-        placeC(sideFlash, ax + dn * 88f, topY, sideD, sideD)
+        // Компактная верхняя полоса кнопок (Настройки, Вспышка, HDR горизонтально, Поворот)
+        val topY = ay + dn * 20f
+        val sideD = dn * 30f
+        sideGear.shapeW = dn * 44f
+        sideGear.shapeH = dn * 22f
+        placeC(sideGear, ax + dn * 32f, topY, dn * 48f, dn * 28f)
+        sideFlash.shapeW = dn * 26f
+        sideFlash.shapeH = dn * 26f
+        placeC(sideFlash, ax + dn * 78f, topY, sideD, sideD)
         hdrBtn.x2dStyle = true
+        hdrBtn.rotateText = false
         hdrBtn.shapeW = dn * 48f
-        hdrBtn.shapeH = dn * 24f
+        hdrBtn.shapeH = dn * 22f
         hdrBtn.visibility = VISIBLE
-        placeC(hdrBtn, ax + aw - dn * 86f, topY, dn * 52f, dn * 30f)
+        placeC(hdrBtn, ax + aw - dn * 82f, topY, dn * 52f, dn * 28f)
         rotateBtn.visibility = VISIBLE
-        placeC(rotateBtn, ax + aw - dn * 32f, topY, sideD, sideD)
+        placeC(rotateBtn, ax + aw - dn * 28f, topY, sideD, sideD)
 
-        // Верхний блок: slab + bezel + экран 4:3 наверху
-        val slabM = dn * 8f
+        // Увеличенный верхний видоискатель 4:3 (slab + bezel)
+        val slabM = dn * 5f
         val slabL = ax + slabM
         val slabR = ax + aw - slabM
-        val slabT = topY + dn * 22f
-        val bezPad = dn * 6f
-        val vfPad = dn * 5f
+        val slabT = topY + dn * 19f
+        val bezPad = dn * 4f
+        val vfPad = dn * 4f
         val maxVfW = (slabR - slabL) - 2f * (bezPad + vfPad)
-        val maxVfH = ah * 0.48f
+        val maxVfH = ah * 0.56f
         var vfW = maxVfW
         var vfH = vfW * 3f / 4f
         if (vfH > maxVfH) {
@@ -5853,19 +5859,19 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         x2dBoot.cornerR = vfRadius
         place(x2dBoot, vf.left, vf.top, vf.right, vf.bottom)
 
-        val wordH = dn * 26f
+        val wordH = dn * 22f
         val bezB = vf.bottom + wordH
         dc.bezel.set(vf.left - vfPad, vf.top - vfPad, vf.right + vfPad, bezB)
-        dc.word.set(vf.left + vfW * 0.2f, vf.bottom, vf.right - vfW * 0.2f, bezB)
+        dc.word.set(vf.left + vfW * 0.30f, vf.bottom, vf.right - vfW * 0.30f, bezB)
 
-        // 4 кнопки в горизонтальном ряду прямо под экраном
-        val keyRowH = dn * 34f
-        val keyGap = dn * 6f
-        val keyY = bezB + dn * 6f + keyRowH / 2f
-        val slabB = keyY + keyRowH / 2f + dn * 8f
+        // 4 кнопки в компактном горизонтальном ряду прямо под экраном (X2D II горизонтально)
+        val keyRowH = dn * 30f
+        val keyGap = dn * 5f
+        val keyY = bezB + dn * 5f + keyRowH / 2f
+        val slabB = keyY + keyRowH / 2f + dn * 6f
         dc.slab.set(slabL, slabT, slabR, slabB)
-        dc.ledX = slabR - dn * 10f
-        dc.ledY = bezB - dn * 10f
+        dc.ledX = slabR - dn * 8f
+        dc.ledY = bezB - dn * 8f
 
         val keyTotalW = (dc.bezel.width() - 3f * keyGap)
         val keyW = keyTotalW / 4f
@@ -5874,12 +5880,13 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         val kx2 = kx1 + keyW + keyGap
         val kx3 = kx2 + keyW + keyGap
 
+        keyMenu.horizontal = true
         placeC(keyFilter, kx0, keyY, keyW, keyRowH)
         placeC(filterBtn, kx0, keyY, keyW, keyRowH)
         placeC(keyTune, kx1, keyY, keyW, keyRowH)
         placeC(edit, kx1, keyY, keyW, keyRowH)
         placeC(keyAlbum, kx2, keyY, keyW, keyRowH)
-        val tSz = (keyRowH - dn * 8f).coerceAtLeast(dn * 20f)
+        val tSz = (keyRowH - dn * 7f).coerceAtLeast(dn * 18f)
         placeC(thumb, kx2, keyY, tSz, tSz)
         procPct.compactMode = true
         placeC(procPct, kx2, keyY, tSz + dn * 2f, tSz + dn * 2f)
@@ -5887,74 +5894,78 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         placeC(wm, kx3, keyY, keyW, keyRowH)
         placeC(proc, kx3, keyY, keyW, keyRowH)
 
-        // Нижняя кожаная дека управления (grip) на всю ширину
-        val gripT = slabB + dn * 8f
-        val gripB = ay + ah - dn * 8f
+        // Компактная нижняя кожаная дека управления (grip)
+        val gripT = slabB + dn * 6f
+        val gripB = ay + ah - dn * 6f
         dc.grip.set(slabL, gripT, slabR, gripB)
-        val gripH = (gripB - gripT).coerceAtLeast(dn * 180f)
         val gripCx = dc.grip.centerX()
 
         placeViewport(w, h)
 
         // Ряд 1 деки: LUT (слева) · Колесо EV/MF (центр) · Starburst (справа)
-        val r1Y = gripT + gripH * 0.17f
-        val lutD = dn * 38f
+        val r1Y = gripT + dn * 28f
+        val lutD = dn * 34f
         lutBtn.round = true
         lutBtn.visibility = VISIBLE
         led.visibility = GONE
-        placeC(lutBtn, dc.grip.left + dn * 36f, r1Y, lutD, lutD)
-        val dialW = (dc.grip.width() - lutD * 2f - dn * 56f).coerceIn(dn * 130f, dn * 220f)
-        placeC(dial, gripCx, r1Y, dialW, dn * 34f)
-        placeC(starBtn, dc.grip.right - dn * 36f, r1Y, lutD, lutD)
+        placeC(lutBtn, dc.grip.left + dn * 32f, r1Y, lutD, lutD)
+        val dialW = (dc.grip.width() - lutD * 2f - dn * 48f).coerceIn(dn * 130f, dn * 220f)
+        placeC(dial, gripCx, r1Y, dialW, dn * 30f)
+        placeC(starBtn, dc.grip.right - dn * 32f, r1Y, lutD, lutD)
 
         // Ряд 2 деки: кнопки фокусных расстояний (горизонтально) + кнопка режима съемки
-        val r2Y = gripT + gripH * 0.42f
+        val r2Y = r1Y + dn * 44f
         val n = pills.labels.size
-        val mbW = dn * 108f
-        val mbH = dn * 30f
-        val availPillsW = (dc.grip.width() - mbW - dn * 44f).coerceAtLeast(dn * 100f)
-        val fitScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.62f, 1.08f) else 1f
+        val mbW = dn * 104f
+        val mbH = dn * 28f
+        val availPillsW = (dc.grip.width() - mbW - dn * 38f).coerceAtLeast(dn * 100f)
+        val fitScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.62f, 1.05f) else 1f
         pills.sizeScale = fitScale
         val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
         val ph = pills.pillSize() + pills.pad() * 2f
-        placeC(pills, dc.grip.left + dn * 18f + pw / 2f, r2Y, pw, ph)
-        placeC(modeBtn, dc.grip.right - dn * 18f - mbW / 2f, r2Y, mbW, mbH)
+        placeC(pills, dc.grip.left + dn * 14f + pw / 2f, r2Y, pw, ph)
+        placeC(modeBtn, dc.grip.right - dn * 14f - mbW / 2f, r2Y, mbW, mbH)
 
-        // Ряд 3 деки: EV⇄MF (слева) · Огромная оранжевая кнопка спуска (центр) · Гравировка (справа)
-        val r3Y = gripT + gripH * 0.74f
-        val shSz = min(dn * 92f, gripH * 0.42f) / 0.92f
+        // Ряд 3 деки: EV⇄MF (слева) · Кнопка спуска (центр) · Гравировка (справа)
+        val r3Y = (r2Y + gripB) * 0.52f
+        val shSz = min(dn * 82f, (gripB - r2Y) * 0.66f) / 0.92f
         x2dPowerBeacon.buttonRadius = shSz * 0.5f * 0.92f
         val beaconSz = shSz * 2.08f
         placeC(x2dPowerBeacon, gripCx, r3Y, beaconSz, beaconSz)
         placeC(shutter, gripCx, r3Y, shSz, shSz)
 
-        val dsd = dn * 42f
-        placeC(dialSwitch, dc.grip.left + dn * 46f, r3Y, dsd, dsd)
+        val dsd = dn * 38f
+        placeC(dialSwitch, dc.grip.left + dn * 40f, r3Y, dsd, dsd)
 
-        val engW = min(dn * 78f, dc.grip.width() * 0.22f)
+        val engW = min(dn * 70f, dc.grip.width() * 0.20f)
         val engH = engW * 110f / 132f
-        val engCx = dc.grip.right - dn * 46f
+        val engCx = dc.grip.right - dn * 40f
         dc.engrave.set(engCx - engW / 2f, r3Y - engH / 2f, engCx + engW / 2f, r3Y + engH / 2f)
 
         // Pop-ups и бейджи
-        val rowY = vf.top + dn * 24f
-        placeC(night, vf.centerX(), rowY, dn * 78f, dn * 30f)
+        val rowY = vf.top + dn * 22f
+        placeC(night, vf.centerX(), rowY, dn * 78f, dn * 28f)
         place(modePopup, 0f, 0f, w, h)
         modePopup.anchor.set(modeBtn.left.toFloat(), modeBtn.top.toFloat(), modeBtn.right.toFloat(), modeBtn.bottom.toFloat())
         place(starPopup, 0f, 0f, w, h)
         starPopup.gripRect.set(dc.grip)
         starPopup.anchor.set(starBtn.left.toFloat(), starBtn.top.toFloat(), starBtn.right.toFloat(), starBtn.bottom.toFloat())
 
+        // Настройка цвета (x2dPadCard) — внизу в кожаной деке, НЕ на видоискателе!
         val cardW = dn * 144f
-        val cardH = dn * 48f
-        val cardCx = dc.grip.right - dn * 16f - cardW / 2f
+        val cardH = dn * 44f
+        val cardCx = dc.grip.right - dn * 12f - cardW / 2f
         val cardCy = r2Y
         placeC(x2dCard, cardCx, cardCy, cardW, cardH)
-        place(x2dPopup, cardCx - cardW / 2f, cardCy + cardH / 2f + dn * 6f, cardCx + cardW / 2f, (gripB - dn * 8f).coerceAtLeast(cardCy + cardH))
+        place(x2dPopup, cardCx - cardW / 2f, cardCy + cardH / 2f + dn * 5f, cardCx + cardW / 2f, (gripB - dn * 6f).coerceAtLeast(cardCy + cardH))
 
-        val pcW = min(vf.width() * 0.48f, dn * 160f)
+        val padAvailW = (cardCx - cardW / 2f - dc.grip.left - dn * 20f).coerceAtLeast(dn * 126f)
+        val padAvailH = (gripB - r1Y - dn * 28f).coerceAtLeast(dn * 112f)
+        val pcW = min(padAvailW, padAvailH / 0.80f).coerceIn(dn * 120f, dn * 168f)
         val pcH = pcW * 0.80f
-        place(x2dPadCard, vf.right - dn * 7f - pcW, vf.bottom - dn * 7f - pcH, vf.right - dn * 7f, vf.bottom - dn * 7f)
+        val pcLeft = dc.grip.left + dn * 12f
+        val pcBot = gripB - dn * 10f
+        place(x2dPadCard, pcLeft, pcBot - pcH, pcLeft + pcW, pcBot)
 
         placeTail(w, h, gripCx, r3Y, shSz * 0.92f, shSz * 0.92f * 0.30f)
     }

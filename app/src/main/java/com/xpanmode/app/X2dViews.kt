@@ -197,6 +197,9 @@ class X2dDecorView(ctx: Context) : XView(ctx) {
  * lên xử lí; phím album chỉ là nền (có ▶) cho ảnh thu nhỏ nằm trên; phím menu hiện chữ "X2D II" xoay dọc (nút gốc nằm đè lên nhận chạm).
  */
 class X2dKeyView(ctx: Context, private val kind: Int) : XView(ctx) {
+    /** Горизонтальная отрисовка текста "X2D II" (для вертикального режима). */
+    var horizontal = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     companion object {
         const val FILTER = 0
         const val TUNE = 1
@@ -280,19 +283,24 @@ class X2dKeyView(ctx: Context, private val kind: Int) : XView(ctx) {
                 c.drawPath(tri, p)
             }
             else -> {
-                // chữ "X2D II" xoay dọc (đọc từ dưới lên), cam nghiêng như nút XPAN
+                // chữ "X2D II": в горизонтальном режиме повернут на -90°, в вертикальном — горизонтально
                 p.style = Paint.Style.FILL
                 p.color = ORANGE
                 p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
                 p.textAlign = Paint.Align.CENTER
-                p.letterSpacing = 0.1f
-                p.textSize = d(11.5f)
-                while (p.measureText("X2D II") > h - d(14f) && p.textSize > d(8f)) p.textSize -= d(0.5f)
+                p.letterSpacing = if (horizontal) 0.06f else 0.1f
+                p.textSize = d(if (horizontal) 10.5f else 11.5f)
+                val maxSpan = if (horizontal) (w - d(10f)) else (h - d(14f))
+                while (p.measureText("X2D II") > maxSpan && p.textSize > d(7.5f)) p.textSize -= d(0.5f)
                 val fm = p.fontMetrics
-                c.save()
-                c.rotate(-90f, cx, cy)
-                c.drawText("X2D II", cx, cy - (fm.ascent + fm.descent) / 2f, p)
-                c.restore()
+                if (horizontal) {
+                    c.drawText("X2D II", cx, cy - (fm.ascent + fm.descent) / 2f, p)
+                } else {
+                    c.save()
+                    c.rotate(-90f, cx, cy)
+                    c.drawText("X2D II", cx, cy - (fm.ascent + fm.descent) / 2f, p)
+                    c.restore()
+                }
                 p.letterSpacing = 0f
                 p.typeface = Typeface.DEFAULT
                 p.textAlign = Paint.Align.LEFT

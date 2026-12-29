@@ -227,6 +227,7 @@ class LunaFrameView(ctx: Context) : FrameLayout(ctx) {
         }
         idleTriggerPill.addView(starTv)
         idleTriggerPill.addView(idleTv)
+        idleTriggerPill.visibility = GONE
         addView(idleTriggerPill, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
 
         // 2. Pill hướng dẫn / nhận xét AI (thương hiệu LUNA. 4I)
@@ -1203,7 +1204,7 @@ class LunaFrameView(ctx: Context) : FrameLayout(ctx) {
         proposal = null
         filterApplied = false
         visibility = VISIBLE
-        idleTriggerPill.visibility = VISIBLE
+        idleTriggerPill.visibility = GONE
         idleTriggerPill.alpha = 0f
         idleTriggerPill.animate().alpha(1f).setDuration(220L).start()
         for (v in arrayOf<View>(topPill, scanStatusPill, cancelBtn, filterSuggestPill, reframeGroup, miniCard, poseHintPill, keepOrientCenterBtn)) {
@@ -1815,7 +1816,7 @@ class LunaFrameView(ctx: Context) : FrameLayout(ctx) {
                 idleTriggerPill.alpha = 1f
                 idleTriggerPill.scaleX = 1f
                 idleTriggerPill.scaleY = 1f
-                idleTriggerPill.visibility = VISIBLE
+                idleTriggerPill.visibility = GONE
                 reframeGroup.visibility = GONE
                 restoreReframeButtonLook()
                 updateActiveTopBarBalance(animate = true)
@@ -1830,7 +1831,7 @@ class LunaFrameView(ctx: Context) : FrameLayout(ctx) {
                         restoreReframeButtonLook()
                     }.start()
                 idleTriggerPill.animate().cancel()
-                idleTriggerPill.visibility = VISIBLE
+                idleTriggerPill.visibility = GONE
                 idleTriggerPill.alpha = 0f
                 idleTriggerPill.scaleX = 0.90f
                 idleTriggerPill.scaleY = 0.90f

@@ -1980,17 +1980,19 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
             divider(cSysLuna)
             val actRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             }
             val testCamBtn = TextView(context).apply {
                 text = tr("Mở máy ảnh Xiaomi để test")
-                textSize = 12.5f
+                textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                background = rounded(ORANGE, 12f, 0f, 0)
-                setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                background = rounded(ORANGE, 10f, 0f, 0)
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
                 setOnClickListener {
                     it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     if (!LunaOverlayHelper.isOverlayPermissionGranted(context)) {
@@ -2015,18 +2017,20 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
             }
             val hyperOsBtn = TextView(context).apply {
                 text = tr("Quyền nền HyperOS")
-                textSize = 12f
+                textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Theme.ink)
                 gravity = Gravity.CENTER
-                background = rounded(bg, 12f, 1f, hair)
-                setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                background = rounded(bg, 10f, 1f, hair)
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
                 setOnClickListener {
                     it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     LunaOverlayHelper.openAppDetailsSettings(context)
                 }
             }
-            actRow.addView(testCamBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            actRow.addView(testCamBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(8f)
             })
             actRow.addView(hyperOsBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -2103,7 +2107,7 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
         ver.setPadding(0, dp(2f), 0, 0)
         col.addView(ver)
         val devLine = TextView(context)
-        devLine.text = "Nhà phát triển Đỗ Đạt - Yume. System \uD83C\uDDFB\uD83C\uDDF3"
+        devLine.text = "k4rtzzy · made in Russia \uD83C\uDDF7\uD83C\uDDFA"
         devLine.textSize = 11.5f
         devLine.typeface = Typeface.DEFAULT_BOLD
         devLine.letterSpacing = 0.03f
