@@ -1,6 +1,6 @@
 # Hassle Kam (XPAN Mode) — Enhanced Build
 
-Камера для Android в стиле **Hasselblad XPan (65:24)** и **X2D II (4:3 / 16:9)** на базе `8.1 New Year beta 2` (`versionCode 75`), доработанная перенесёнными решениями из **AGC GCam 11.1** для большей стабильности на многомодульных флагманах (в частности **Vivo X200 Ultra**).
+Камера для Android в стиле **Hasselblad XPan (65:24)** и **X2D II (4:3 / 16:9)** на базе `8.1 New Year beta 2 (self-test 1)` (`versionCode 76`), доработанная перенесёнными решениями из **AGC GCam 11.1** для большей стабильности на многомодульных флагманах (в частности **Vivo X200 Ultra**).
 
 > **Скачать готовый APK:** [GitHub Releases](https://github.com/k4rtzzy/Hassle-Kam/releases/latest)
 
@@ -43,28 +43,33 @@
 
 - **Перископ и скрытые модули:** работают через профиль `OemCameraProfile.DEFAULT` (перебор ID `0..99` + 3-ступенчатый fallback).
 - **Цветовые профили:** встроены `Vivo Zeiss` и `Vivo FILM`, есть переход напрямую в `com.vivo.gallery`.
-- **Ограничение:** авто-триггер оверлея `Luna.FR on device` ориентирован на пакет стоковой камеры Xiaomi/HyperOS (`com.android.camera`).
+- **Ограничение:** оверлей `Luna.FR on device` рассчитан только на Xiaomi/HyperOS — хотя стоковая камера Vivo (OriginOS) тоже использует пакет `com.android.camera`, в `LunaCameraAccessibilityService` добавлена проверка `isXiaomiDevice()`, чтобы Xiaomi-логика (`takeScreenshot` / `dispatchGesture`) не запускалась поверх камеры Vivo.
 
 ---
 
 ## Сборка из исходников
 
-Требуется **JDK 17**, **Android SDK (API 34)** и **Gradle 8.7**.
+Требуется **JDK 17**, **Android SDK (API 34)** и **Gradle 8.13**.
 
 1. Создайте `local.properties` в корне проекта:
+
    ```properties
    sdk.dir=C\:\\path\\to\\Android\\Sdk
    ```
+
 2. Соберите release APK:
+
    ```bash
    gradle assembleRelease --no-daemon
    ```
+
 3. Готовый подписанный APK появится в:
+
    ```
-   app/build/outputs/apk/release/Hassle Kam. 8.1 New Year beta 2.apk
+   app/build/outputs/apk/release/Hassle Kam. 8.1 New Year beta 2 (self-test 1).apk
    ```
 
-*(В проекте также настроен GitHub Actions workflow `.github/workflows/build.yml`.)*
+*(В проекте также настроен GitHub Actions workflow `.github/workflows/build.yml`. Правила разработки и обязательной публикации релизов зафиксированы в [AGENTS.md](AGENTS.md).)*
 
 ---
 

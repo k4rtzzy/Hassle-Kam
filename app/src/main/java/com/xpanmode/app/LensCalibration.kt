@@ -8,11 +8,12 @@ import kotlin.math.abs
 
 /**
  * Per-lens calibration profiles inspired by AGC's NoiseModels, ColorTransform, Awb, and SpatialGainMapValue.
- * Allows fine-tuning sensor noise, 3x3 CCM color matrix, 5-channel color coefficients (R/G/B/Y/C),
- * AWB RG/BG gains (and optional .gawb/.txt illuminant table), and lens-shading gain scale per camera ID.
+ * Includes strict validation (finite checks, 3x3 CCM determinant check, bounded .gawb parsing).
  */
 object LensCalibration {
     private const val PREFS_FILE = "xpan_lens_calib"
+    private const val MAX_GAWB_BYTES = 64 * 1024
+    private const val MIN_CCM_DET = 1e-4f
 
     data class NoiseProfile(
         val enabled: Boolean = false,
@@ -25,13 +26,11 @@ object LensCalibration {
 
     data class ColorProfile(
         val enabled: Boolean = false,
-        /** Optional 3x3 CCM row-major (rr, rg, rb, gr, gg, gb, br, bg, bb). */
         val ccm: FloatArray = floatArrayOf(
             1f, 0f, 0f,
             0f, 1f, 0f,
             0f, 0f, 1f
         ),
-        /** Blend factor with device metadata CCM (0 = device only, 1 = custom only). */
         val ccmBlend: Float = 0.0f,
         val red: Float = 1.0f,
         val green: Float = 1.0f,
@@ -44,13 +43,11 @@ object LensCalibration {
         val enabled: Boolean = false,
         val rgCoeff: Float = 1.0f,
         val bgCoeff: Float = 1.0f,
-        /** Optional path to imported .gawb / .txt illuminant table (pairs of rg, bg ratios). */
         val tablePath: String = ""
     )
 
     data class ShadingProfile(
         val enabled: Boolean = false,
-        /** Multiplier applied on top of lens shading gain (1.0 = unchanged). */
         val gainScale: Float = 1.0f
     )
 
@@ -62,10 +59,25 @@ object LensCalibration {
         val shading: ShadingProfile = ShadingProfile()
     )
 
+    private val IDENTITY_CCM = floatArrayOf(
+        1f, 0f, 0f,
+        0f, 1f, 0f,
+        0f, 0f, 1f
+    )
+
     private val cache = HashMap<String, Profile>()
 
     @Volatile
     private var activeLensId: String = "0"
+
+    @Volatile
+    private var disabledForSession: Boolean = false
+
+    fun disableTemporarilyForSession() {
+        disabledForSession = true
+    }
+
+    fun isDisabledForSession(): Boolean = disabledForSession
 
     fun setActiveLens(lensId: String?) {
         if (!lensId.isNullOrEmpty()) activeLensId = lensId
@@ -80,7 +92,16 @@ object LensCalibration {
         val raw = ctx.applicationContext
             .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             .getString("lens_$lensId", null)
-        val profile = if (raw.isNullOrBlank()) Profile(lensId) else fromJson(lensId, raw)
+        val profile = if (raw.isNullOrBlank()) {
+            Profile(lensId)
+        } else {
+            try {
+                fromJsonStrict(lensId, raw)
+            } catch (e: Throwable) {
+                ExitReasonLogger.recordEvent(ctx, "LensCalibration: corrupt profile for lens=$lensId: ${e.message}")
+                Profile(lensId)
+            }
+        }
         cache[lensId] = profile
         return profile
     }
@@ -90,11 +111,12 @@ object LensCalibration {
 
     @Synchronized
     fun save(ctx: Context, profile: Profile) {
-        cache[profile.lensId] = profile
+        val safe = sanitizeProfile(profile)
+        cache[safe.lensId] = safe
         ctx.applicationContext
             .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             .edit()
-            .putString("lens_${profile.lensId}", toJson(profile).toString())
+            .putString("lens_${safe.lensId}", toJson(safe).toString())
             .apply()
     }
 
@@ -105,6 +127,16 @@ object LensCalibration {
             .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             .edit()
             .remove("lens_$lensId")
+            .apply()
+    }
+
+    @Synchronized
+    fun clearAll(ctx: Context) {
+        cache.clear()
+        ctx.applicationContext
+            .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
             .apply()
     }
 
@@ -123,96 +155,206 @@ object LensCalibration {
         return root
     }
 
+    /** Returns Pair(importedCount, skippedCount). Invalid profiles are skipped instead of crashing or poisoning state. */
     @Synchronized
-    fun importAllJson(ctx: Context, root: JSONObject): Int {
+    fun importAllJsonValidated(ctx: Context, root: JSONObject): Pair<Int, Int> {
         val sp = ctx.applicationContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         val ed = sp.edit()
-        var count = 0
+        var ok = 0
+        var skipped = 0
         val keys = root.keys()
         while (keys.hasNext()) {
             val lensId = keys.next()
-            val obj = root.optJSONObject(lensId) ?: continue
-            val prof = fromJson(lensId, obj.toString())
-            cache[lensId] = prof
-            ed.putString("lens_$lensId", toJson(prof).toString())
-            count++
+            if (!lensId.matches(Regex("^[0-9A-Za-z_.-]{1,16}$"))) {
+                skipped++
+                continue
+            }
+            val obj = root.optJSONObject(lensId)
+            if (obj == null) {
+                skipped++
+                continue
+            }
+            try {
+                val prof = fromJsonStrict(lensId, obj.toString())
+                cache[lensId] = prof
+                ed.putString("lens_$lensId", toJson(prof).toString())
+                ok++
+            } catch (_: Throwable) {
+                skipped++
+            }
         }
         ed.apply()
-        return count
+        return ok to skipped
     }
 
-    /** Row-normalize a 3x3 CCM so each row sums to 1.0 (preserving neutral grey). */
+    /** Exact 3x3 determinant for row-major matrix. */
+    fun determinant3(m: FloatArray): Float {
+        if (m.size < 9) return 0f
+        for (i in 0..8) if (!m[i].isFinite()) return 0f
+        val d = m[0] * (m[4] * m[8] - m[5] * m[7]) -
+            m[1] * (m[3] * m[8] - m[5] * m[6]) +
+            m[2] * (m[3] * m[7] - m[4] * m[6])
+        return if (d.isFinite()) d else 0f
+    }
+
+    fun isValidCcm(m: FloatArray): Boolean =
+        m.size == 9 && m.all { it.isFinite() } && abs(determinant3(m)) >= MIN_CCM_DET
+
+    /** Row-normalize a 3x3 CCM so each row sums to 1.0. Rejects NaN/Infinity and singular matrices safely. */
     fun normalizeCcm(m: FloatArray): FloatArray {
+        if (!isValidCcm(m)) return IDENTITY_CCM.copyOf()
         val out = m.copyOf(9)
         for (r in 0..2) {
             val o = r * 3
             val sum = out[o] + out[o + 1] + out[o + 2]
-            if (abs(sum) > 1e-4f) {
-                out[o] /= sum
-                out[o + 1] /= sum
-                out[o + 2] /= sum
+            if (!sum.isFinite() || abs(sum) <= 1e-4f) return IDENTITY_CCM.copyOf()
+            out[o] /= sum
+            out[o + 1] /= sum
+            out[o + 2] /= sum
+            if (!out[o].isFinite() || !out[o + 1].isFinite() || !out[o + 2].isFinite()) {
+                return IDENTITY_CCM.copyOf()
             }
         }
         return out
     }
 
-    /** Blend device CCM with per-lens ColorProfile and apply 5-channel R/G/B/Y/C tuning. */
     fun applyColorTransform(baseCcm: FloatArray, lensId: String = activeLensId): FloatArray {
+        if (disabledForSession) return baseCcm
         val cp = cache[lensId]?.color ?: return baseCcm
         if (!cp.enabled) return baseCcm
+        if (!isValidCcm(baseCcm)) return baseCcm
         val out = FloatArray(9)
-        val t = cp.ccmBlend.coerceIn(0f, 1f)
-        val custom = if (cp.ccm.size == 9) normalizeCcm(cp.ccm) else baseCcm
+        val t = finiteClamp(cp.ccmBlend, 0f, 1f, 0f)
+        val custom = if (isValidCcm(cp.ccm)) normalizeCcm(cp.ccm) else baseCcm
         for (i in 0..8) {
             out[i] = baseCcm[i] * (1f - t) + custom[i] * t
         }
-        // Apply subtle R/G/B/Y/C channel scaling (Yellow affects R+G, Cyan affects G+B).
-        val rScale = (cp.red * (0.5f + 0.5f * cp.yellow)).coerceIn(0.5f, 1.8f)
-        val gScale = (cp.green * (0.5f + 0.25f * cp.yellow + 0.25f * cp.cyan)).coerceIn(0.5f, 1.8f)
-        val bScale = (cp.blue * (0.5f + 0.5f * cp.cyan)).coerceIn(0.5f, 1.8f)
+        val rScale = finiteClamp(cp.red * (0.5f + 0.5f * cp.yellow), 0.5f, 1.8f, 1f)
+        val gScale = finiteClamp(cp.green * (0.5f + 0.25f * cp.yellow + 0.25f * cp.cyan), 0.5f, 1.8f, 1f)
+        val bScale = finiteClamp(cp.blue * (0.5f + 0.5f * cp.cyan), 0.5f, 1.8f, 1f)
         out[0] *= rScale; out[1] *= rScale; out[2] *= rScale
         out[3] *= gScale; out[4] *= gScale; out[5] *= gScale
         out[6] *= bScale; out[7] *= bScale; out[8] *= bScale
         return normalizeCcm(out)
     }
 
-    /** Compute per-lens AWB multipliers (returns Triple of rGainMul, gGainMul, bGainMul). */
     fun awbMultipliers(lensId: String = activeLensId): Triple<Float, Float, Float> {
+        if (disabledForSession) return Triple(1f, 1f, 1f)
         val ap = cache[lensId]?.awb ?: return Triple(1f, 1f, 1f)
         if (!ap.enabled) return Triple(1f, 1f, 1f)
-        return Triple(ap.rgCoeff.coerceIn(0.5f, 2.0f), 1f, ap.bgCoeff.coerceIn(0.5f, 2.0f))
+        return Triple(
+            finiteClamp(ap.rgCoeff, 0.5f, 2.0f, 1f),
+            1f,
+            finiteClamp(ap.bgCoeff, 0.5f, 2.0f, 1f)
+        )
     }
 
-    /** Adjust sensor noise variance parameters using per-lens NoiseProfile. */
     fun adjustNoise(readVar: Float, shotSlope: Float, iso: Int, lensId: String = activeLensId): Pair<Float, Float> {
+        if (disabledForSession) return readVar to shotSlope
         val np = cache[lensId]?.noise ?: return readVar to shotSlope
         if (!np.enabled) return readVar to shotSlope
         val isoRatio = (iso.coerceAtLeast(50).toFloat() / np.manualIsoThreshold.coerceAtLeast(100)).coerceIn(0f, 1f)
-        val boost = 1f + np.isoCoeff.coerceIn(-0.5f, 2.0f) * isoRatio
-        val r = ((readVar + np.readOffset) * np.readScale.coerceIn(0.1f, 5.0f) * boost).coerceAtLeast(1e-7f)
-        val s = (shotSlope * np.shotScale.coerceIn(0.1f, 5.0f) * boost).coerceAtLeast(1e-7f)
-        return r to s
+        val boost = 1f + finiteClamp(np.isoCoeff, -0.5f, 2.0f, 0.5f) * isoRatio
+        val r = ((readVar + finiteClamp(np.readOffset, -0.05f, 0.05f, 0f)) *
+            finiteClamp(np.readScale, 0.1f, 5.0f, 1f) * boost).coerceAtLeast(1e-7f)
+        val s = (shotSlope * finiteClamp(np.shotScale, 0.1f, 5.0f, 1f) * boost).coerceAtLeast(1e-7f)
+        return (if (r.isFinite()) r else readVar) to (if (s.isFinite()) s else shotSlope)
     }
 
     fun shadingScale(lensId: String = activeLensId): Float {
+        if (disabledForSession) return 1f
         val sp = cache[lensId]?.shading ?: return 1f
-        return if (sp.enabled) sp.gainScale.coerceIn(0.5f, 1.5f) else 1f
+        return if (sp.enabled) finiteClamp(sp.gainScale, 0.5f, 1.5f, 1f) else 1f
     }
 
-    /** Parse a .gawb or .txt AWB illuminant table file containing pairs of (rg, bg) floats. */
-    fun parseGawbTable(file: File): List<Pair<Float, Float>> {
-        if (!file.exists() || !file.canRead()) return emptyList()
+    /** Parse a .gawb or .txt AWB illuminant table from raw text with size and range validation. */
+    fun parseGawbText(rawText: String): List<Pair<Float, Float>> {
+        if (rawText.length > MAX_GAWB_BYTES) {
+            throw IllegalArgumentException("GAWB file exceeds ${MAX_GAWB_BYTES / 1024} KB limit")
+        }
         val pairs = ArrayList<Pair<Float, Float>>()
         val regex = Regex("""[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?""")
-        file.forEachLine { line ->
+        rawText.lineSequence().forEach { line ->
             val clean = line.substringBefore('#').substringBefore("//").trim()
-            if (clean.isEmpty()) return@forEachLine
+            if (clean.isEmpty()) return@forEach
             val nums = regex.findAll(clean).mapNotNull { it.value.toFloatOrNull() }.toList()
             if (nums.size >= 2) {
-                pairs.add(nums[0] to nums[1])
+                val rg = nums[0]
+                val bg = nums[1]
+                if (rg.isFinite() && bg.isFinite() && rg in 0.1f..10.0f && bg in 0.1f..10.0f) {
+                    pairs.add(rg to bg)
+                }
             }
         }
         return pairs
+    }
+
+    /** Compute average (rg, bg) multipliers from a parsed .gawb table. */
+    fun averageGawbRatios(pairs: List<Pair<Float, Float>>): Pair<Float, Float>? {
+        if (pairs.isEmpty()) return null
+        var sRg = 0.0
+        var sBg = 0.0
+        for ((rg, bg) in pairs) {
+            sRg += rg
+            sBg += bg
+        }
+        val avgRg = (sRg / pairs.size).toFloat().coerceIn(0.5f, 2.0f)
+        val avgBg = (sBg / pairs.size).toFloat().coerceIn(0.5f, 2.0f)
+        return avgRg to avgBg
+    }
+
+    fun parseGawbTable(file: File): List<Pair<Float, Float>> {
+        if (!file.exists() || !file.isFile || !file.canRead()) {
+            throw IllegalArgumentException("GAWB file unreadable")
+        }
+        if (file.length() > MAX_GAWB_BYTES) {
+            throw IllegalArgumentException("GAWB file too large")
+        }
+        return parseGawbText(file.readText(Charsets.UTF_8))
+    }
+
+    private fun finiteClamp(v: Float, min: Float, max: Float, fallback: Float): Float =
+        if (v.isFinite()) v.coerceIn(min, max) else fallback
+
+    private fun sanitizeProfile(p: Profile): Profile = Profile(
+        lensId = p.lensId,
+        noise = NoiseProfile(
+            enabled = p.noise.enabled,
+            readScale = finiteClamp(p.noise.readScale, 0.1f, 5.0f, 1.0f),
+            readOffset = finiteClamp(p.noise.readOffset, -0.05f, 0.05f, 0.0f),
+            shotScale = finiteClamp(p.noise.shotScale, 0.1f, 5.0f, 1.0f),
+            isoCoeff = finiteClamp(p.noise.isoCoeff, -0.5f, 2.0f, 0.5f),
+            manualIsoThreshold = p.noise.manualIsoThreshold.coerceIn(100, 25600)
+        ),
+        color = ColorProfile(
+            enabled = p.color.enabled,
+            ccm = if (isValidCcm(p.color.ccm)) p.color.ccm.copyOf(9) else IDENTITY_CCM.copyOf(),
+            ccmBlend = finiteClamp(p.color.ccmBlend, 0.0f, 1.0f, 0.0f),
+            red = finiteClamp(p.color.red, 0.5f, 1.8f, 1.0f),
+            green = finiteClamp(p.color.green, 0.5f, 1.8f, 1.0f),
+            blue = finiteClamp(p.color.blue, 0.5f, 1.8f, 1.0f),
+            yellow = finiteClamp(p.color.yellow, 0.5f, 1.8f, 1.0f),
+            cyan = finiteClamp(p.color.cyan, 0.5f, 1.8f, 1.0f)
+        ),
+        awb = AwbProfile(
+            enabled = p.awb.enabled,
+            rgCoeff = finiteClamp(p.awb.rgCoeff, 0.5f, 2.0f, 1.0f),
+            bgCoeff = finiteClamp(p.awb.bgCoeff, 0.5f, 2.0f, 1.0f),
+            tablePath = p.awb.tablePath.take(256)
+        ),
+        shading = ShadingProfile(
+            enabled = p.shading.enabled,
+            gainScale = finiteClamp(p.shading.gainScale, 0.5f, 1.5f, 1.0f)
+        )
+    )
+
+    private fun reqFinite(obj: JSONObject?, key: String, min: Float, max: Float, default: Float): Float {
+        if (obj == null || !obj.has(key)) return default
+        val raw = obj.optDouble(key, Double.NaN)
+        if (!raw.isFinite()) throw IllegalArgumentException("Non-finite value for '$key'")
+        val f = raw.toFloat()
+        if (f < min || f > max) throw IllegalArgumentException("Out-of-range value for '$key': $f ($min..$max)")
+        return f
     }
 
     private fun toJson(p: Profile): JSONObject = JSONObject().apply {
@@ -246,50 +388,56 @@ object LensCalibration {
         })
     }
 
-    private fun fromJson(lensId: String, raw: String): Profile = try {
+    /** Strict JSON parser that throws IllegalArgumentException on corrupt JSON, NaN/Infinity, or singular CCM. */
+    fun fromJsonStrict(lensId: String, raw: String): Profile {
         val o = JSONObject(raw)
         val n = o.optJSONObject("noise")
         val c = o.optJSONObject("color")
         val a = o.optJSONObject("awb")
         val s = o.optJSONObject("shading")
-        val ccmArr = c?.optJSONArray("ccm")
-        val ccm = if (ccmArr != null && ccmArr.length() == 9) {
-            FloatArray(9) { i -> ccmArr.optDouble(i, if (i % 4 == 0) 1.0 else 0.0).toFloat() }
+        val ccm = if (c != null && c.has("ccm")) {
+            val arr = c.getJSONArray("ccm")
+            if (arr.length() != 9) throw IllegalArgumentException("CCM must have exactly 9 elements")
+            val mat = FloatArray(9) { i ->
+                val d = arr.optDouble(i, Double.NaN)
+                if (!d.isFinite()) throw IllegalArgumentException("CCM contains non-finite element at index $i")
+                d.toFloat()
+            }
+            if (!isValidCcm(mat)) throw IllegalArgumentException("CCM matrix is singular or degenerate (det=${determinant3(mat)})")
+            mat
         } else {
-            floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+            IDENTITY_CCM.copyOf()
         }
-        Profile(
+        return Profile(
             lensId = lensId,
             noise = NoiseProfile(
                 enabled = n?.optBoolean("enabled", false) ?: false,
-                readScale = n?.optDouble("readScale", 1.0)?.toFloat() ?: 1.0f,
-                readOffset = n?.optDouble("readOffset", 0.0)?.toFloat() ?: 0.0f,
-                shotScale = n?.optDouble("shotScale", 1.0)?.toFloat() ?: 1.0f,
-                isoCoeff = n?.optDouble("isoCoeff", 0.5)?.toFloat() ?: 0.5f,
-                manualIsoThreshold = n?.optInt("manualIsoThreshold", 6400) ?: 6400
+                readScale = reqFinite(n, "readScale", 0.1f, 5.0f, 1.0f),
+                readOffset = reqFinite(n, "readOffset", -0.05f, 0.05f, 0.0f),
+                shotScale = reqFinite(n, "shotScale", 0.1f, 5.0f, 1.0f),
+                isoCoeff = reqFinite(n, "isoCoeff", -0.5f, 2.0f, 0.5f),
+                manualIsoThreshold = (n?.optInt("manualIsoThreshold", 6400) ?: 6400).coerceIn(100, 25600)
             ),
             color = ColorProfile(
                 enabled = c?.optBoolean("enabled", false) ?: false,
                 ccm = ccm,
-                ccmBlend = c?.optDouble("ccmBlend", 0.0)?.toFloat() ?: 0.0f,
-                red = c?.optDouble("red", 1.0)?.toFloat() ?: 1.0f,
-                green = c?.optDouble("green", 1.0)?.toFloat() ?: 1.0f,
-                blue = c?.optDouble("blue", 1.0)?.toFloat() ?: 1.0f,
-                yellow = c?.optDouble("yellow", 1.0)?.toFloat() ?: 1.0f,
-                cyan = c?.optDouble("cyan", 1.0)?.toFloat() ?: 1.0f
+                ccmBlend = reqFinite(c, "ccmBlend", 0.0f, 1.0f, 0.0f),
+                red = reqFinite(c, "red", 0.5f, 1.8f, 1.0f),
+                green = reqFinite(c, "green", 0.5f, 1.8f, 1.0f),
+                blue = reqFinite(c, "blue", 0.5f, 1.8f, 1.0f),
+                yellow = reqFinite(c, "yellow", 0.5f, 1.8f, 1.0f),
+                cyan = reqFinite(c, "cyan", 0.5f, 1.8f, 1.0f)
             ),
             awb = AwbProfile(
                 enabled = a?.optBoolean("enabled", false) ?: false,
-                rgCoeff = a?.optDouble("rgCoeff", 1.0)?.toFloat() ?: 1.0f,
-                bgCoeff = a?.optDouble("bgCoeff", 1.0)?.toFloat() ?: 1.0f,
-                tablePath = a?.optString("tablePath", "") ?: ""
+                rgCoeff = reqFinite(a, "rgCoeff", 0.5f, 2.0f, 1.0f),
+                bgCoeff = reqFinite(a, "bgCoeff", 0.5f, 2.0f, 1.0f),
+                tablePath = ""
             ),
             shading = ShadingProfile(
                 enabled = s?.optBoolean("enabled", false) ?: false,
-                gainScale = s?.optDouble("gainScale", 1.0)?.toFloat() ?: 1.0f
+                gainScale = reqFinite(s, "gainScale", 0.5f, 1.5f, 1.0f)
             )
         )
-    } catch (_: Throwable) {
-        Profile(lensId)
     }
 }

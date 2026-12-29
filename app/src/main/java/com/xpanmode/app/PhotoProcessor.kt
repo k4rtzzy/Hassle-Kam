@@ -160,7 +160,40 @@ object PhotoProcessor {
 
     fun process(ctx: Context, shot: CameraController.ShotResult, filter: XpanFilter, prefs: Prefs, progress: ((Int) -> Unit)? = null): Saved {
         liveTL.remove()
-        val saved = processCore(ctx, shot, filter, prefs, progress)
+        val traceT0 = android.os.SystemClock.elapsedRealtime()
+        val inFmt = if (shot.rawIn != null) "RAW_SENSOR" else "JPEG"
+        val inRes = shot.rawIn?.let { "${it.w}x${it.h}" } ?: ""
+        val nFrames = 1 + shot.extra.size + shot.hdrExtra.size
+        val saved = try {
+            processCore(ctx, shot, filter, prefs, progress)
+        } catch (t: Throwable) {
+            SelfTestRunner.recordCaptureComplete(
+                ctx = ctx,
+                inputFormat = inFmt,
+                frameCount = nFrames,
+                inputRes = inRes,
+                outputRes = "",
+                fileSizeBytes = 0L,
+                quadBayerStatus = QuadBayerTools.lastSkipReason,
+                durationMs = (android.os.SystemClock.elapsedRealtime() - traceT0).coerceAtLeast(0L),
+                error = t
+            )
+            throw t
+        }
+        val outSizeBytes = try {
+            ctx.contentResolver.openAssetFileDescriptor(saved.uri, "r")?.use { it.length.coerceAtLeast(0L) } ?: 0L
+        } catch (_: Throwable) { 0L }
+        val outRes = saved.big?.let { "${it.width}x${it.height}(prev)" } ?: ""
+        SelfTestRunner.recordCaptureComplete(
+            ctx = ctx,
+            inputFormat = inFmt,
+            frameCount = nFrames,
+            inputRes = inRes,
+            outputRes = outRes,
+            fileSizeBytes = outSizeBytes,
+            quadBayerStatus = QuadBayerTools.lastSkipReason,
+            durationMs = (android.os.SystemClock.elapsedRealtime() - traceT0).coerceAtLeast(0L)
+        )
         // Live Art: nhúng clip vào JPEG vừa lưu (Motion Photo); lỗi thì ảnh tĩnh vẫn nguyên vẹn
         shot.live?.let { clip ->
             val hint = liveTL.get()

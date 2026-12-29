@@ -307,13 +307,11 @@ class MainActivity : Activity(), CameraController.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ExitReasonLogger.installUncaughtHandler(this)
-        DeviceMarketName.resolve(this)
         QuadBayerTools.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
-        if (CrashLoopGuard.onProcessStart(this)) {
-            prefs.entryKey = null
+        if (HassleKamApp.consumeCrashLoopFlag()) {
+            toast(tr("Safe mode: reset lens/RAW/HQ after repeated crashes"))
         }
         I18n.init(prefs.lang)
         LunaOverlayConfigStore.syncFromPrefs(applicationContext)
@@ -1113,6 +1111,61 @@ class MainActivity : Activity(), CameraController.Callback {
     }
 
     private val REQ_LUT = 7301
+    private val REQ_CFG_EXPORT = 7302
+    private val REQ_CFG_IMPORT = 7303
+    private val REQ_GAWB_IMPORT = 7304
+    private val REQ_SELFTEST_SAVE = 7305
+    @Volatile private var pendingSelfTestText: String? = null
+
+    fun launchSelfTestSave(reportText: String) {
+        try {
+            pendingSelfTestText = SelfTestRunner.sanitizeReport(reportText)
+            val it = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, "self_test_report.txt")
+            startActivityForResult(it, REQ_SELFTEST_SAVE)
+        } catch (_: Throwable) {
+            pendingSelfTestText = null
+            toast(tr("Không mở được bộ chọn file"))
+        }
+    }
+
+    fun launchConfigExport() {
+        try {
+            val safeModel = (android.os.Build.MODEL ?: "device").replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val it = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "hassle_kam_$safeModel.json")
+            startActivityForResult(it, REQ_CFG_EXPORT)
+        } catch (_: Throwable) {
+            toast(tr("Không mở được bộ chọn file"))
+        }
+    }
+
+    fun launchConfigImport() {
+        try {
+            val it = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "*/*"))
+            startActivityForResult(it, REQ_CFG_IMPORT)
+        } catch (_: Throwable) {
+            toast(tr("Không mở được bộ chọn file"))
+        }
+    }
+
+    fun launchGawbImport() {
+        try {
+            val it = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+            startActivityForResult(it, REQ_GAWB_IMPORT)
+        } catch (_: Throwable) {
+            toast(tr("Không mở được bộ chọn file"))
+        }
+    }
 
     private fun pickLut() {
         if (lutImporting) { toast(tr("Đang xử lý LUT, vui lòng chờ…")); return }
@@ -1128,7 +1181,63 @@ class MainActivity : Activity(), CameraController.Callback {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_LUT || resultCode != RESULT_OK || data == null) return
+        if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == REQ_CFG_EXPORT) {
+            val uri = data.data ?: return
+            try {
+                val jsonText = ConfigShare.exportToJson(this).toString(2)
+                contentResolver.openOutputStream(uri)?.use { it.write(jsonText.toByteArray(Charsets.UTF_8)) }
+                toast(tr("Exported config JSON"))
+            } catch (t: Throwable) {
+                toast("${tr("Export failed")}: ${t.message}")
+            }
+            return
+        }
+        if (requestCode == REQ_CFG_IMPORT) {
+            val uri = data.data ?: return
+            try {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: throw IllegalStateException("Empty stream")
+                val res = ConfigShare.importFromJson(this, raw)
+                toast("Imported ${res.prefsImported} prefs (skip ${res.prefsSkipped}), ${res.lensProfilesImported} lenses (skip ${res.lensProfilesSkipped})")
+            } catch (t: Throwable) {
+                toast("${tr("Invalid JSON")}: ${t.message}")
+            }
+            return
+        }
+        if (requestCode == REQ_SELFTEST_SAVE) {
+            val uri = data.data ?: return
+            val txt = pendingSelfTestText ?: return
+            pendingSelfTestText = null
+            try {
+                contentResolver.openOutputStream(uri)?.use { it.write(SelfTestRunner.sanitizeReport(txt).toByteArray(Charsets.UTF_8)) }
+                toast(tr("Đã lưu báo cáo Self-Test"))
+            } catch (t: Throwable) {
+                toast("${tr("Export failed")}: ${t.message}")
+            }
+            return
+        }
+        if (requestCode == REQ_GAWB_IMPORT) {
+            val uri = data.data ?: return
+            try {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: throw IllegalStateException("Empty stream")
+                val pairs = LensCalibration.parseGawbText(raw)
+                val avg = LensCalibration.averageGawbRatios(pairs)
+                    ?: throw IllegalArgumentException("No valid (rg, bg) pairs found")
+                val lid = LensCalibration.getActiveLens()
+                val cur = LensCalibration.get(this, lid)
+                LensCalibration.save(
+                    this,
+                    cur.copy(awb = cur.awb.copy(enabled = true, rgCoeff = avg.first, bgCoeff = avg.second, tablePath = uri.lastPathSegment ?: "gawb"))
+                )
+                toast(String.format(java.util.Locale.US, "AWB #%s: %d pts (RG=%.2f, BG=%.2f)", lid, pairs.size, avg.first, avg.second))
+            } catch (t: Throwable) {
+                toast("GAWB import failed: ${t.message}")
+            }
+            return
+        }
+        if (requestCode != REQ_LUT) return
         val uris = ArrayList<Uri>()
         data.data?.let { uris.add(it) }
         data.clipData?.let { cd -> for (k in 0 until cd.itemCount) cd.getItemAt(k).uri?.let { uris.add(it) } }

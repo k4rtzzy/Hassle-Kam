@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun secretProp(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.xpanmode.app"
@@ -11,18 +21,28 @@ android {
         applicationId = "com.xpanmode.app"
         minSdk = 29          // Camera2 physical camera id (API 28+) + MediaStore scoped storage (API 29+)
         targetSdk = 34
-        versionCode = 75
-        versionName = "8.1 New Year beta 2"
+        versionCode = 76
+        versionName = "8.1 New Year beta 2 (self-test 1)"
     }
 
-    // Keystore cố định nằm trong repo: mọi bản build (GitHub Actions hay máy bạn) đều ký cùng một chữ ký,
-    // nên cài đè (update) không còn báo xung đột chữ ký.
+    // Release signing credentials are read from environment variables or local.properties (gitignored).
+    // NOTE: The upstream app/xpan-release.keystore committed in git is PUBLIC/COMPROMISED — do NOT
+    // reuse it for private releases. Rotating to a new keystore requires uninstalling older builds first.
+    val customStoreFile = secretProp("XPAN_STORE_FILE")
+    val customStorePass = secretProp("XPAN_STORE_PASSWORD")
+    val customKeyAlias = secretProp("XPAN_KEY_ALIAS")
+    val customKeyPass = secretProp("XPAN_KEY_PASSWORD")
+    val hasCustomSigning = customStoreFile != null && customStorePass != null &&
+        customKeyAlias != null && customKeyPass != null && file(customStoreFile).exists()
+
     signingConfigs {
-        create("xpan") {
-            storeFile = file("xpan-release.keystore")
-            storePassword = "xpanmode"
-            keyAlias = "xpan"
-            keyPassword = "xpanmode"
+        if (hasCustomSigning) {
+            create("releaseExternal") {
+                storeFile = file(customStoreFile!!)
+                storePassword = customStorePass
+                keyAlias = customKeyAlias
+                keyPassword = customKeyPass
+            }
         }
     }
 
@@ -36,7 +56,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("xpan")
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = true
@@ -47,7 +67,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("xpan")
+            signingConfig = if (hasCustomSigning) {
+                signingConfigs.getByName("releaseExternal")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
@@ -91,4 +115,6 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

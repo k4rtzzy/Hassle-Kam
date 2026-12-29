@@ -1515,107 +1515,94 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
         val calRow = row(
             cPro,
             SIcon.LENS,
-            "Lens Calibration (ID ${LensCalibration.getActiveLens()})",
-            "Noise, AWB RG/BG, 5-ch CCM (R/G/B/Y/C), Shading"
+            "${tr("Hiệu chuẩn ống kính")} (ID ${LensCalibration.getActiveLens()})",
+            tr("Noise, AWB RG/BG, CCM 5 kênh (R/G/B/Y/C), Shading")
         )
         calRow.setOnClickListener {
             openLensCalibrationDialog(LensCalibration.getActiveLens())
         }
         divider(cPro)
 
+        val gawbRow = row(
+            cPro,
+            SIcon.LENS,
+            tr("Nhập bảng AWB (.gawb / .txt)"),
+            tr("Áp dụng hệ số R/G, B/G trung bình cho ống kính đang dùng")
+        )
+        gawbRow.setOnClickListener {
+            (context as? MainActivity)?.launchGawbImport()
+        }
+        divider(cPro)
+
         val cfgExportRow = row(
             cPro,
             SIcon.REPLAY,
-            "Export Config JSON",
-            "Share current preferences & lens calibration preset"
+            tr("Xuất cấu hình JSON"),
+            tr("Lưu tuỳ chọn và hiệu chuẩn ống kính ra tệp (SAF)")
         )
         cfgExportRow.setOnClickListener {
-            try {
-                val jsonText = ConfigShare.exportToJson(context).toString(2)
-                val f = ConfigShare.exportToFile(context)
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Hassle Kam config (${f.name})")
-                    putExtra(android.content.Intent.EXTRA_TEXT, jsonText)
-                }
-                context.startActivity(android.content.Intent.createChooser(send, "Export Config JSON"))
-            } catch (e: Throwable) {
-                android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
-            }
+            (context as? MainActivity)?.launchConfigExport()
         }
         divider(cPro)
 
         val cfgImportRow = row(
             cPro,
             SIcon.REPLAY,
-            "Import Config JSON",
-            "Paste a saved Hassle Kam JSON preset"
+            tr("Nhập cấu hình JSON"),
+            tr("Chọn tệp cấu hình Hassle Kam JSON hợp lệ (SAF)")
         )
         cfgImportRow.setOnClickListener {
-            val input = android.widget.EditText(context).apply {
-                setHint("{ \"format\": \"hassle_kam_config\", ... }")
-                textSize = 11f
-                typeface = Typeface.MONOSPACE
-                minLines = 6
-                maxLines = 12
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            }
-            android.app.AlertDialog.Builder(context)
-                .setTitle("Import Config JSON")
-                .setView(input)
-                .setPositiveButton("Import") { _, _ ->
-                    try {
-                        val (pc, cc) = ConfigShare.importFromJson(context, input.text.toString())
-                        android.widget.Toast.makeText(
-                            context,
-                            "Imported $pc prefs, $cc lens profiles. Restart app to apply all.",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    } catch (e: Throwable) {
-                        android.widget.Toast.makeText(context, "Invalid JSON: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            (context as? MainActivity)?.launchConfigImport()
         }
         divider(cPro)
 
         val diagRow = row(
             cPro,
             SIcon.SPARKLE,
-            "Export Diagnostic Report",
-            "Crash log, exit reasons, camera report & logcat"
+            tr("Xuất báo cáo chẩn đoán"),
+            tr("Log lỗi, lý do thoát, báo cáo ống kính & logcat (ẩn khóa API)")
         )
         diagRow.setOnClickListener {
             try {
-                val intent = ExitReasonLogger.buildShareTextIntent(context, null)
-                context.startActivity(android.content.Intent.createChooser(intent, "Diagnostic Report"))
+                val intent = ExitReasonLogger.buildShareTextIntent(context, lensReport())
+                context.startActivity(android.content.Intent.createChooser(intent, tr("Xuất báo cáo chẩn đoán")))
             } catch (e: Throwable) {
-                android.widget.Toast.makeText(context, "Report failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "${tr("Export failed")}: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
             }
+        }
+        divider(cPro)
+
+        val selfTestRow = row(
+            cPro,
+            SIcon.DEVICE,
+            tr("Tự kiểm tra hệ thống (Self-Test)"),
+            tr("Kiểm tra Camera2, ống kính, RAW, Quad-Bayer, RAM & module AGC không cần ADB")
+        )
+        selfTestRow.setOnClickListener {
+            openSelfTestDialog()
         }
         divider(cPro)
 
         val resetRouteRow = row(
             cPro,
             SIcon.REPLAY,
-            "Reset Camera Routing Blacklist",
-            "Failed physical IDs: ${CameraRouting.failedLensIds().ifEmpty { listOf("none") }.joinToString()}"
+            tr("Xóa danh sách đen camera"),
+            "${tr("ID vật lý lỗi")}: ${CameraRouting.failedLensIds().ifEmpty { listOf("none") }.joinToString()}"
         )
         resetRouteRow.setOnClickListener {
             CameraRouting.clearFailed()
-            android.widget.Toast.makeText(context, "Camera routing blacklist cleared", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, tr("Đã xóa danh sách đen camera"), android.widget.Toast.LENGTH_SHORT).show()
         }
         divider(cPro)
 
         val quadRow = row(
             cPro,
             SIcon.LENS,
-            "Quad-Bayer Remosaic (${QuadBayerTools.modeLabel()})",
-            "Device: ${DeviceMarketName.resolve(context)} · Auto / Off / Force"
+            "${tr("Quad-Bayer Remosaic")} (${QuadBayerTools.modeLabel()})",
+            "${DeviceMarketName.resolve(context)} · ${tr("Mặc định Auto/Off; Force làm hỏng RAW 12.5MP binned")}"
         )
         quadRow.setOnClickListener {
-            val labels = arrayOf("Auto (recommended)", "Off", "Force remosaic")
+            val labels = arrayOf(tr("Tự động (khuyên dùng)"), tr("Tắt"), tr("Bắt buộc remosaic"))
             val vals = intArrayOf(QuadBayerTools.MODE_AUTO, QuadBayerTools.MODE_OFF, QuadBayerTools.MODE_FORCE)
             val checked = vals.indexOf(QuadBayerTools.getMode(context)).coerceAtLeast(0)
             android.app.AlertDialog.Builder(context)
@@ -1623,14 +1610,15 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
                 .setSingleChoiceItems(labels, checked) { dlg, which ->
                     QuadBayerTools.setMode(context, vals[which])
                     QuadBayerTools.resetCache()
-                    android.widget.Toast.makeText(
-                        context,
-                        "Quad-Bayer: ${QuadBayerTools.modeLabel(vals[which])}",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    val msg = if (vals[which] == QuadBayerTools.MODE_FORCE) {
+                        tr("Force chỉ dùng cho RAW 50MP chưa gộp điểm ảnh!")
+                    } else {
+                        "Quad-Bayer: ${QuadBayerTools.modeLabel(vals[which])}"
+                    }
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                     dlg.dismiss()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(tr("Hủy"), null)
                 .show()
         }
 
@@ -2230,6 +2218,138 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun openSelfTestDialog() {
+        val dm = resources.displayMetrics
+        val maxScrollH = (dm.heightPixels * 0.50f).toInt().coerceIn(dp(140f), dp(360f))
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14f), dp(10f), dp(14f), dp(8f))
+        }
+
+        val statusTv = TextView(context).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(ORANGE)
+            setPadding(dp(2f), 0, dp(2f), dp(6f))
+            text = tr("Đang chạy tự kiểm tra...")
+        }
+        root.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val reportTv = TextView(context).apply {
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Theme.ink)
+            setTextIsSelectable(true)
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            text = tr("Đang chạy tự kiểm tra...")
+        }
+        val scroll = ScrollView(context).apply {
+            background = rounded(cardBg, 10f, 1f, hair)
+            addView(reportTv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH))
+
+        var lastReportText = ""
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8f), 0, 0)
+        }
+        val btnScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(btnRow)
+        }
+        root.addView(btnScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        fun makeActionBtn(label: String, accent: Boolean = false, onClick: () -> Unit): TextView {
+            return TextView(context).apply {
+                text = label
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (accent) 0xFFFFFFFF.toInt() else Theme.ink)
+                background = rounded(if (accent) ORANGE else cardBg, 8f, 1f, if (accent) ORANGE else hair)
+                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                lp.marginEnd = dp(8f)
+                layoutParams = lp
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val dlg = android.app.AlertDialog.Builder(context)
+            .setTitle(tr("Tự kiểm tra hệ thống (Self-Test)"))
+            .setView(root)
+            .setNegativeButton(tr("Đóng"), null)
+            .create()
+
+        fun runAsync() {
+            statusTv.text = tr("Đang chạy tự kiểm tra...")
+            reportTv.text = tr("Đang chạy tự kiểm tra...")
+            val appCtx = context.applicationContext
+            Thread({
+                val safe = SelfTestRunner.sanitizeReport(SelfTestRunner.runReport(appCtx))
+                post {
+                    if (dlg.isShowing) {
+                        lastReportText = safe
+                        reportTv.text = safe
+                        statusTv.text = tr("Sẵn sàng (đã ẩn khóa API)")
+                        scroll.scrollTo(0, 0)
+                    }
+                }
+            }, "xpan-selftest-runner").start()
+        }
+
+        btnRow.addView(makeActionBtn(tr("Làm mới")) {
+            runAsync()
+        })
+
+        btnRow.addView(makeActionBtn(tr("Thử Thư viện")) {
+            val res = SelfTestRunner.testOpenGallery(context)
+            statusTv.text = "${tr("Thử Thư viện")}: $res"
+            android.widget.Toast.makeText(context, res, android.widget.Toast.LENGTH_SHORT).show()
+        })
+
+        btnRow.addView(makeActionBtn(tr("Sao chép")) {
+            if (lastReportText.isBlank()) return@makeActionBtn
+            val safe = SelfTestRunner.sanitizeReport(lastReportText)
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Hassle Kam Self-Test", safe))
+            android.widget.Toast.makeText(context, tr("Đã sao chép báo cáo Self-Test"), android.widget.Toast.LENGTH_SHORT).show()
+        })
+
+        btnRow.addView(makeActionBtn(tr("Chia sẻ / .txt"), accent = true) {
+            if (lastReportText.isBlank()) return@makeActionBtn
+            val safe = SelfTestRunner.sanitizeReport(lastReportText)
+            val opts = arrayOf(tr("Chia sẻ"), tr("Lưu tệp .txt"))
+            android.app.AlertDialog.Builder(context)
+                .setTitle(tr("Chia sẻ / .txt"))
+                .setItems(opts) { _, which ->
+                    if (which == 0) {
+                        try {
+                            context.startActivity(
+                                android.content.Intent.createChooser(
+                                    SelfTestRunner.buildShareIntent(safe),
+                                    tr("Tự kiểm tra hệ thống (Self-Test)")
+                                )
+                            )
+                        } catch (e: Throwable) {
+                            android.widget.Toast.makeText(context, "${tr("Export failed")}: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        (context as? MainActivity)?.launchSelfTestSave(safe)
+                    }
+                }
+                .show()
+        })
+
+        dlg.setOnShowListener {
+            runAsync()
+        }
+        dlg.show()
     }
 
     private fun section(parent: LinearLayout, title: String) {

@@ -14,15 +14,33 @@ import java.util.Locale
 
 /**
  * Lightweight exit-reason & crash/logcat diagnostics (adapted from AGC's ExitReasonLogger & LogcatDumper).
+ * Redacts API keys / tokens before writing or sharing reports.
  */
 object ExitReasonLogger {
-    private const val LOG_FILE = "xpan_diagnostics.log"
+    private const val LOG_FILE_BASE = "xpan_diagnostics"
     private const val MAX_BYTES = 128 * 1024
+    private val ioLock = Any()
+
+    @Volatile
+    private var logSuffix: String = ""
 
     @Volatile
     private var crashHandlerInstalled = false
 
-    private fun logFile(ctx: Context): File = File(ctx.applicationContext.filesDir, LOG_FILE)
+    fun configureLogFile(suffix: String) {
+        logSuffix = suffix.replace(Regex("[^A-Za-z0-9_-]"), "")
+    }
+
+    private val REDACT_AIZA = Regex("""AIza[0-9A-Za-z\-_]{20,}""")
+    private val REDACT_QUERY_KEY = Regex("""([?&]key=)[^&\s"']+""", RegexOption.IGNORE_CASE)
+    private val REDACT_JSON_KEY = Regex("""("?(?:gemini_?api_?key|api_?key|token|password)"?\s*[:=]\s*"?)[^"',}\s]+""", RegexOption.IGNORE_CASE)
+
+    fun redactSecrets(text: String): String = text
+        .replace(REDACT_AIZA, "[REDACTED_API_KEY]")
+        .replace(REDACT_QUERY_KEY, "$1[REDACTED]")
+        .replace(REDACT_JSON_KEY, "$1[REDACTED]")
+
+    private fun logFile(ctx: Context): File = File(ctx.applicationContext.filesDir, "${LOG_FILE_BASE}${logSuffix}.log")
 
     private fun timestamp(): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
@@ -36,7 +54,7 @@ object ExitReasonLogger {
             try {
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
-                recordEvent(app, "UNCAUGHT [${thread.name}]: ${sw}")
+                recordEvent(app, "UNCAUGHT [${thread.name}]: ${redactSecrets(sw.toString())}")
             } catch (_: Throwable) {
             }
             prev?.uncaughtException(thread, throwable)
@@ -44,14 +62,16 @@ object ExitReasonLogger {
     }
 
     fun recordEvent(ctx: Context, message: String) {
-        try {
-            val f = logFile(ctx)
-            if (f.exists() && f.length() > MAX_BYTES) {
-                val tail = f.readText().takeLast(MAX_BYTES / 2)
-                f.writeText(tail)
+        synchronized(ioLock) {
+            try {
+                val f = logFile(ctx)
+                if (f.exists() && f.length() > MAX_BYTES) {
+                    val tail = f.readText().takeLast(MAX_BYTES / 2)
+                    f.writeText(tail)
+                }
+                f.appendText("[${timestamp()}] ${redactSecrets(message)}\n")
+            } catch (_: Throwable) {
             }
-            f.appendText("[${timestamp()}] $message\n")
-        } catch (_: Throwable) {
         }
     }
 
@@ -85,8 +105,8 @@ object ExitReasonLogger {
         }
     }
 
-    /** Export combined exit reasons, device metadata, diagnostics log, and recent logcat tail. */
-    fun exportReport(ctx: Context, repo: LensRepository? = null): File {
+    /** Export combined exit reasons, device metadata, camera report, diagnostics log, and app-UID logcat tail. */
+    fun exportReport(ctx: Context, cameraReportText: String? = null): File {
         val out = File(ctx.cacheDir, "hassle_kam_diagnostic_report.txt")
         val sb = StringBuilder()
         sb.append("=== Hassle Kam Diagnostics ===\n")
@@ -94,34 +114,42 @@ object ExitReasonLogger {
         sb.append("Device: ${DeviceMarketName.resolve(ctx)} (${Build.MANUFACTURER} ${Build.MODEL} / ${Build.DEVICE})\n")
         sb.append("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n")
         sb.append("OEM Profile: ${OemCameraProfile.kind.name}\n")
-        sb.append("Failed physical IDs: ${CameraRouting.failedLensIds().joinToString()}\n\n")
+        sb.append("Failed physical IDs: ${CameraRouting.failedLensIds().joinToString()}\n")
+        if (QuadBayerTools.lastSkipReason.isNotBlank()) {
+            sb.append("QuadBayer status: ${QuadBayerTools.lastSkipReason}\n")
+        }
+        sb.append('\n')
 
         captureLastExitReason(ctx)?.let {
             sb.append("=== Historical Exit Reasons ===\n").append(it).append('\n')
         }
-        repo?.let {
-            sb.append("=== Camera Report ===\n").append(it.report()).append('\n')
+        if (!cameraReportText.isNullOrBlank()) {
+            sb.append("=== Camera Report ===\n").append(cameraReportText).append("\n\n")
         }
         val f = logFile(ctx)
         if (f.exists()) {
             sb.append("=== App Event & Crash Log ===\n").append(f.readText()).append('\n')
         }
+        sb.append("=== Logcat Tail (app UID only on non-root devices) ===\n")
         try {
             val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "200", "-v", "time"))
             val tail = proc.inputStream.bufferedReader().readText()
             proc.waitFor()
             if (tail.isNotBlank()) {
-                sb.append("=== Logcat Tail ===\n").append(tail).append('\n')
+                sb.append(tail).append('\n')
+            } else {
+                sb.append("(empty)\n")
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            sb.append("(unavailable: ${e.message})\n")
         }
-        out.writeText(sb.toString())
+        out.writeText(redactSecrets(sb.toString()), Charsets.UTF_8)
         return out
     }
 
-    fun buildShareTextIntent(ctx: Context, repo: LensRepository? = null): Intent {
-        val f = exportReport(ctx, repo)
-        val snippet = f.readText().take(32_000)
+    fun buildShareTextIntent(ctx: Context, cameraReportText: String? = null): Intent {
+        val f = exportReport(ctx, cameraReportText)
+        val snippet = f.readText(Charsets.UTF_8).take(32_000)
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Hassle Kam diagnostic report (${Build.MODEL})")

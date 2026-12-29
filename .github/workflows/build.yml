@@ -18,9 +18,14 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          gradle-version: 8.13
       - name: Build APK (R8 Protected Release)
-        run: gradle assembleRelease --no-daemon
+        env:
+          XPAN_STORE_FILE: ${{ secrets.XPAN_STORE_FILE }}
+          XPAN_STORE_PASSWORD: ${{ secrets.XPAN_STORE_PASSWORD }}
+          XPAN_KEY_ALIAS: ${{ secrets.XPAN_KEY_ALIAS }}
+          XPAN_KEY_PASSWORD: ${{ secrets.XPAN_KEY_PASSWORD }}
+        run: gradle testDebugUnitTest lintRelease assembleRelease --no-daemon
       - name: Đặt tên file APK theo phiên bản
         run: |
           APP_NAME=$(grep -m1 'name="app_name"' app/src/main/res/values/strings.xml | sed -E 's/.*>([^<]+)<.*/\1/')

@@ -378,7 +378,8 @@ object RawHq {
         val cc = m.ccm
         val raf = RandomAccessFile(f, "r")
         try {
-            val bb = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val mapped = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val bb = QuadBayerTools.processIfNeeded(mapped, rw, rh, android.graphics.ImageFormat.RAW_SENSOR, rw * 2)
             val sb = bb.asShortBuffer()
             val row0 = ShortArray(rw)
             val row1 = ShortArray(rw)
@@ -659,7 +660,8 @@ object RawHq {
         val crp = ByteArray(ccw * cch)
         val raf = RandomAccessFile(f, "r")
         try {
-            val bb = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val mapped = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val bb = QuadBayerTools.processIfNeeded(mapped, rw, rh, android.graphics.ImageFormat.RAW_SENSOR, rw * 2)
             val sbMaster = bb.asShortBuffer()
             val colorAt = COLOR_AT[m.cfa]
             val inv = FloatArray(4) { i -> 1f / max(1f, m.white - m.black[i]) }
@@ -891,7 +893,8 @@ object RawHq {
         val raf = RandomAccessFile(f, "r")
         val out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
         try {
-            val bb = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val mapped = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN)
+            val bb = QuadBayerTools.processIfNeeded(mapped, rw, rh, android.graphics.ImageFormat.RAW_SENSOR, rw * 2)
             val sbMaster = bb.asShortBuffer()
             val colorAt = COLOR_AT[m.cfa]
             val inv = FloatArray(4) { i -> 1f / max(1f, m.white - m.black[i]) }

@@ -374,7 +374,9 @@ class CameraController(
         try { session?.stopRepeating() } catch (_: Exception) {}
         try { session?.close() } catch (_: Exception) {}
         session = null
-        try { extSession?.close() } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try { extSession?.close() } catch (_: Exception) {}
+        }
         extSession = null
         extModeActive = -1
         extReqKeys = null
@@ -413,6 +415,7 @@ class CameraController(
     }
 
     private fun fail(msg: String) {
+        SelfTestRunner.recordCaptureError(ctx, msg)
         main.post { cb.onError(msg) }
     }
 
@@ -1373,6 +1376,11 @@ class CameraController(
             val c = chars
             if (d == null || (s == null && es == null) || ps == null || c == null) return@post
             if (busy) {
+                // Prevent queueing multiple heavy RAW / UP / 100MP / multi-frame bursts in RAM (Android 17 OOM guard).
+                if (rawHqActive || upMode || multiFrame || wantRaw) {
+                    SelfTestRunner.recordBusyBlocked()
+                    return@post
+                }
                 if (queued.size < 3) queued.addLast(rotation)
                 return@post
             }
@@ -1470,6 +1478,32 @@ class CameraController(
             p.hdrToneStrength = hdrPlanNow.toneStrength
             p.evStops = currentEvStops()
             pending = p
+            val traceMode = when {
+                nightNow -> "Night"
+                upMode && Body.x2d -> "X2D II UP"
+                upMode -> "XPAN UP"
+                rawHqNow -> "HQ RAW"
+                hqActive -> "HQ"
+                else -> "Normal"
+            }
+            val traceRawSkip = when {
+                rawHqNow -> ""
+                upDeviceIsp && upMode -> "upDeviceIsp=true"
+                lastAttempt == 2 -> "attempt==2 (fallback zoom)"
+                hqSize != null -> "hqSize != null"
+                lens?.rawSize == null -> "rawSize == null"
+                else -> ""
+            }
+            SelfTestRunner.recordCaptureStart(
+                ctx = ctx,
+                lensId = lens?.id ?: "?",
+                attempt = lastAttempt,
+                mode = traceMode,
+                upDeviceIsp = upMode && upDeviceIsp,
+                rawHqActive = rawHqNow,
+                rawSkipReason = traceRawSkip,
+                frameCount = nFrames
+            )
             val afm = c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: IntArray(0)
             val hasAf = afm.any { it != CameraMetadata.CONTROL_AF_MODE_OFF } && !manualFocus()
             val aeManual = manualAe()

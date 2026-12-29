@@ -22,11 +22,65 @@ object QuadBayerTools {
     private const val PREFS_FILE = "xpan_mode"
     private const val KEY_MODE = "quad_bayer_mode"
     private const val MIN_RATIO = 3.0f
+    private const val MAX_REMOSAIC_BYTES_HARD = 128L * 1024L * 1024L
+    private const val MIN_FREE_RAM_HEADROOM = 192L * 1024L * 1024L
 
     @Volatile private var cachedVerdict = RESULT_INCONCLUSIVE
     @Volatile private var lastW = 0
     @Volatile private var lastH = 0
     @Volatile private var mode: Int = MODE_AUTO
+    @Volatile var lastSkipReason: String = ""
+        private set
+
+    // Thread-local direct buffer so parallel DspPool workers never overwrite each other's frame.
+    private class LocalBuf(var buf: ByteBuffer? = null, var cap: Int = 0)
+    private val threadBuf = ThreadLocal.withInitial { LocalBuf() }
+
+    fun safeMaxBytes(): Long {
+        val rt = Runtime.getRuntime()
+        val maxMem = rt.maxMemory()
+        val freeHeadroom = maxMem - (rt.totalMemory() - rt.freeMemory())
+        return if (freeHeadroom > MIN_FREE_RAM_HEADROOM) {
+            MAX_REMOSAIC_BYTES_HARD
+        } else {
+            // Keep conservative cap under low memory headroom (e.g. Android 17 memory limits).
+            (freeHeadroom / 3L).coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L)
+        }
+    }
+
+    private fun acquireBuffer(neededBytes: Int): ByteBuffer? {
+        val limit = safeMaxBytes()
+        if (neededBytes <= 0 || neededBytes.toLong() > limit) {
+            lastSkipReason = "Skipped remosaic: ${neededBytes / (1024 * 1024)}MB > safe limit ${limit / (1024 * 1024)}MB"
+            return null
+        }
+        val holder = threadBuf.get() ?: LocalBuf().also { threadBuf.set(it) }
+        val cur = holder.buf
+        if (cur != null && holder.cap >= neededBytes) {
+            cur.clear()
+            cur.limit(neededBytes)
+            return cur
+        }
+        return try {
+            val fresh = ByteBuffer.allocateDirect(neededBytes).order(ByteOrder.nativeOrder())
+            holder.buf = fresh
+            holder.cap = neededBytes
+            fresh
+        } catch (_: OutOfMemoryError) {
+            holder.buf = null
+            holder.cap = 0
+            lastSkipReason = "Skipped remosaic: OutOfMemoryError (${neededBytes / (1024 * 1024)}MB)"
+            null
+        }
+    }
+
+    fun releaseBuffer() {
+        threadBuf.get()?.let {
+            it.buf = null
+            it.cap = 0
+        }
+        threadBuf.remove()
+    }
 
     fun init(ctx: Context) {
         mode = ctx.applicationContext
@@ -66,13 +120,27 @@ object QuadBayerTools {
         else -> detected == RESULT_QUAD
     }
 
+    /** Detect 4x4 Quad-Bayer vs 2x2 Bayer without touching cached verdict, lastSkipReason, or ThreadLocal buffers. */
+    fun detectIsolated(buf: ByteBuffer?, w: Int, h: Int, imageFormat: Int, rowStride: Int): Int {
+        if (buf == null || w < 16 || h < 16) return RESULT_INCONCLUSIVE
+        return try {
+            if (imageFormat == ImageFormat.RAW_SENSOR) {
+                detectRaw16(buf.duplicate().order(buf.order()), w, h, rowStride / 2)
+            } else {
+                detectRaw10(buf.duplicate(), w, h, rowStride)
+            }
+        } catch (_: Throwable) {
+            RESULT_INCONCLUSIVE
+        }
+    }
+
     /** Detect whether a RAW16 / RAW10 buffer uses 4x4 Quad-Bayer or 2x2 Bayer layout. */
     fun detect(buf: ByteBuffer?, w: Int, h: Int, imageFormat: Int, rowStride: Int): Int {
         if (buf == null || w < 16 || h < 16) return RESULT_INCONCLUSIVE
         if (lastW == w && lastH == h && cachedVerdict != RESULT_INCONCLUSIVE) return cachedVerdict
         val verdict = try {
             if (imageFormat == ImageFormat.RAW_SENSOR) {
-                detectRaw16(buf.duplicate().order(ByteOrder.nativeOrder()), w, h, rowStride / 2)
+                detectRaw16(buf.duplicate().order(buf.order()), w, h, rowStride / 2)
             } else {
                 detectRaw10(buf.duplicate(), w, h, rowStride)
             }
@@ -100,15 +168,28 @@ object QuadBayerTools {
     }
 
     fun remosaic(buf: ByteBuffer, w: Int, h: Int, imageFormat: Int, rowStride: Int): ByteBuffer {
-        val out = ByteBuffer.allocateDirect(rowStride * h).order(ByteOrder.nativeOrder())
-        val src = buf.duplicate().order(ByteOrder.nativeOrder())
-        if (imageFormat == ImageFormat.RAW_SENSOR) {
-            remosaicRaw16(src, out, w, h, rowStride / 2)
-        } else {
-            remosaicRaw10(src, out, w, h, rowStride)
+        val needed = rowStride.toLong() * h.toLong()
+        if (needed <= 0L || needed > Int.MAX_VALUE.toLong()) {
+            lastSkipReason = "Skipped remosaic: invalid buffer size"
+            return buf
         }
-        out.rewind()
-        return out
+        val order = buf.order()
+        val out = acquireBuffer(needed.toInt()) ?: return buf
+        return try {
+            out.order(order)
+            val src = buf.duplicate().order(order)
+            if (imageFormat == ImageFormat.RAW_SENSOR) {
+                remosaicRaw16(src, out, w, h, rowStride / 2)
+            } else {
+                remosaicRaw10(src, out, w, h, rowStride)
+            }
+            out.rewind()
+            lastSkipReason = ""
+            out
+        } catch (t: Throwable) {
+            lastSkipReason = "Skipped remosaic: ${t.message ?: t.javaClass.simpleName}"
+            buf
+        }
     }
 
     private fun detectRaw16(buf: ByteBuffer, w: Int, h: Int, shortStride: Int): Int {

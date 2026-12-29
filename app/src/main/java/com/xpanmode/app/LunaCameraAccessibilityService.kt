@@ -42,6 +42,18 @@ class LunaCameraAccessibilityService : AccessibilityService() {
             "com.xiaomi.camera"
         )
 
+        /**
+         * Vivo / OriginOS also ships its stock camera under package name `com.android.camera`.
+         * Guard Xiaomi-specific tree parsing / takeScreenshot / dispatchGesture so they never fire
+         * on Vivo X200 Ultra or other non-Xiaomi devices.
+         */
+        fun isXiaomiDevice(): Boolean {
+            val m = (Build.MANUFACTURER ?: "").lowercase()
+            val b = (Build.BRAND ?: "").lowercase()
+            val combined = "$m $b"
+            return "xiaomi" in combined || "redmi" in combined || "poco" in combined
+        }
+
         private val TRANSIENT_PACKAGES = setOf(
             "com.xpanmode.app",
             "com.miui.screenshot",
@@ -120,6 +132,13 @@ class LunaCameraAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (!isXiaomiDevice()) {
+            if (inTargetCamera || controller?.isShowing == true) {
+                inTargetCamera = false
+                controller?.hideOverlay(animated = true)
+            }
+            return
+        }
         val cfg = LunaOverlayConfigStore.load(this)
         if (!cfg.enabled || !Settings.canDrawOverlays(this)) {
             if (inTargetCamera || controller?.isShowing == true) {
@@ -391,7 +410,16 @@ class LunaCameraAccessibilityService : AccessibilityService() {
             main.postDelayed({ captureScreenFrameInternal(retryLeft, onResult) }, waitMs)
             return
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(null)
+            return
+        }
         lastTakeScreenshotMs = now
+        takeScreenshotApi30(retryLeft, onResult)
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun takeScreenshotApi30(retryLeft: Int, onResult: (Bitmap?) -> Unit) {
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,

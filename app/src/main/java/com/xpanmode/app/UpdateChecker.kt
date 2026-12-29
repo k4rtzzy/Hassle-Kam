@@ -24,12 +24,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Kiểm tra bản phát hành mới nhất từ GitHub Releases (minhdat5122010-dev/XPAN-MODE).
- * - Chỉ phản hồi khi có bản Publish Release chính thức (/releases/latest); bỏ qua push test, Draft và Pre-release.
- * - Dùng thuần HttpURLConnection + JSONObject: không thêm thư viện ngoài, tương thích 100% R8 Full Mode.
+ * Check latest official GitHub release from k4rtzzy/Hassle-Kam (not upstream XPAN-MODE).
+ * - Uses pure HttpURLConnection + JSONObject (R8 Full Mode compatible).
  */
 object UpdateChecker {
-    private const val REPO = "minhdat5122010-dev/XPAN-MODE."
+    private const val REPO = "k4rtzzy/Hassle-Kam"
     private const val API_URL = "https://api.github.com/repos/$REPO/releases/latest"
     private val checkedThisSession = AtomicBoolean(false)
 

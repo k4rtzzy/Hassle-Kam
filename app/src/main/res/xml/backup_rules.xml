@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="xpan_mode.xml" />
+    <exclude domain="sharedpref" path="xpan_lens_calib.xml" />
+    <exclude domain="sharedpref" path="xpan_crash_loop_guard.xml" />
+    <exclude domain="file" path="luna_fr_on_device.json" />
+    <exclude domain="file" path="xpan_diagnostics.log" />
+</full-backup-content>
