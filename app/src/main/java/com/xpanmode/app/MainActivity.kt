@@ -310,6 +310,7 @@ class MainActivity : Activity(), CameraController.Callback {
         QuadBayerTools.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
+        applyOrientationLock()
         if (HassleKamApp.consumeCrashLoopFlag()) {
             toast(tr("Safe mode: reset lens/RAW/HQ after repeated crashes"))
         }
@@ -362,6 +363,7 @@ class MainActivity : Activity(), CameraController.Callback {
             ViewGroup.LayoutParams.MATCH_PARENT, android.view.Gravity.END)
         plp.setMargins(0, (12 * dnp).toInt(), (12 * dnp).toInt(), (12 * dnp).toInt())
         root.addView(panel, plp)
+        updatePanelLayoutParams()
         panel.bindBackdrop(ui)
         aiBtnIntro = AiButtonIntroModal(this)
         aiBtnIntro.bindBackdrop(ui)
@@ -373,10 +375,13 @@ class MainActivity : Activity(), CameraController.Callback {
         hideBars()
         root.setOnApplyWindowInsetsListener { _, ins ->
             val cut = ins.displayCutout
-            ui.setSafe(cut?.safeInsetLeft ?: 0, cut?.safeInsetRight ?: 0)
-            settings.setSafe(cut?.safeInsetLeft ?: 0, cut?.safeInsetRight ?: 0)
-            (panel.layoutParams as FrameLayout.LayoutParams).rightMargin = (cut?.safeInsetRight ?: 0) + (12 * resources.displayMetrics.density).toInt()
-            panel.requestLayout()
+            val l = cut?.safeInsetLeft ?: 0
+            val r = cut?.safeInsetRight ?: 0
+            val t = cut?.safeInsetTop ?: 0
+            val b = cut?.safeInsetBottom ?: 0
+            ui.setSafe(l, r, t, b)
+            settings.setSafe(l, r, t, b)
+            updatePanelLayoutParams(r, t, b)
             ins
         }
 
@@ -497,6 +502,7 @@ class MainActivity : Activity(), CameraController.Callback {
     override fun onResume() {
         super.onResume()
         resumed = true
+        applyOrientationLock()
         syncStarScanner()
         syncHdrScanner()
         hideBars()
@@ -702,11 +708,86 @@ class MainActivity : Activity(), CameraController.Callback {
         if (resumed) maybeOpen()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::ui.isInitialized) {
+            ui.portraitUi = prefs.portraitUi
+            ui.requestLayout()
+            updateTransform()
+        }
+        if (::panel.isInitialized) {
+            updatePanelLayoutParams()
+        }
+        if (::settings.isInitialized && settings.isOpen) {
+            settings.onOrientationChanged()
+        }
+        hideBars()
+    }
+
+    private fun applyOrientationLock() {
+        val target = if (prefs.portraitUi) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
+        }
+    }
+
+    private fun togglePortraitUi() {
+        if (shooting) { toast(tr("Đang chụp, thử lại sau giây lát")); return }
+        val next = !prefs.portraitUi
+        prefs.portraitUi = next
+        if (ui.drawerOpen) ui.setDrawer(false)
+        if (ui.x2dFilterOpen) ui.setX2dFilter(false)
+        if (panel.isOpen) panel.close()
+        ui.portraitUi = next
+        applyOrientationLock()
+        updatePanelLayoutParams()
+        ui.post {
+            updateTransform()
+            ui.lunaFrame.resetLayoutForStyle()
+            hideBars()
+        }
+        toast(if (next) "Вертикальный режим" else "Горизонтальный режим")
+    }
+
+    private fun updatePanelLayoutParams(safeR: Int = 0, safeT: Int = 0, safeB: Int = 0) {
+        if (!::panel.isInitialized) return
+        val dnp = resources.displayMetrics.density
+        val lp = panel.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (prefs.portraitUi) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = minOf((420 * dnp).toInt(), (resources.displayMetrics.heightPixels * 0.52f).toInt())
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.setMargins(
+                (12 * dnp).toInt(),
+                0,
+                (12 * dnp).toInt(),
+                safeB + (12 * dnp).toInt()
+            )
+        } else {
+            lp.width = minOf((350 * dnp).toInt(), (resources.displayMetrics.widthPixels * 0.5f).toInt())
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.gravity = Gravity.END
+            lp.setMargins(
+                0,
+                safeT + (12 * dnp).toInt(),
+                safeR + (12 * dnp).toInt(),
+                safeB + (12 * dnp).toInt()
+            )
+        }
+        panel.layoutParams = lp
+        panel.requestLayout()
+    }
+
     private fun setupUi() {
         X2dPalette.green = prefs.x2dGreen
         Body.x2d = prefs.x2d
         Body.x2d169 = prefs.x2d169
         ui.x2d = prefs.x2d
+        ui.portraitUi = prefs.portraitUi
         ui.setX2d169(Body.x2d && Body.x2d169, animate = false)
         ui.starBtn.setStopImmediate(prefs.x2dStarStop)
         ui.starPopup.selected = prefs.x2dStarStop
@@ -925,6 +1006,7 @@ class MainActivity : Activity(), CameraController.Callback {
             }.start()
         }
         ui.gear.setOnClickListener { spin(ui.gear, 60f); openSettings() }
+        ui.rotateBtn.setOnClickListener { spin(ui.rotateBtn, 90f); togglePortraitUi() }
         // flash: tắt -> bật (chớp khi chụp) -> luôn bật (đèn sáng liên tục)
         ui.flash.state = prefs.flash
         ui.flash.setOnClickListener {
@@ -1894,8 +1976,21 @@ class MainActivity : Activity(), CameraController.Callback {
             matrix.postRotate(90f * (rot - 2) + sensorExtra, cx, cy)
             if (panoOn && panoShiftPx != 0f) matrix.postTranslate(panoShiftPx, 0f)
         } else {
+            val ar = i.preview.height.toFloat() / i.preview.width.toFloat()
+            val viewAr = vw / vh
+            val sx: Float
+            val sy: Float
+            if (viewAr > ar) {
+                sx = 1f
+                sy = viewAr / ar
+            } else {
+                sx = ar / viewAr
+                sy = 1f
+            }
+            matrix.postScale(sx, sy, cx, cy)
             val baseRot = if (rot == Surface.ROTATION_180) 180f else 0f
             if (baseRot + sensorExtra != 0f) matrix.postRotate(baseRot + sensorExtra, cx, cy)
+            if (panoOn && panoShiftPx != 0f) matrix.postTranslate(panoShiftPx, 0f)
         }
         tv.setTransform(matrix)
     }
@@ -5157,6 +5252,7 @@ class MainActivity : Activity(), CameraController.Callback {
     private fun openSettings() {
         if (settingsOpen) return
         settingsOpen = true
+        applyOrientationLock()
         setTray(false)
         if (panel.isOpen) panel.close()
         val oldRaw = prefs.saveRaw
@@ -5180,6 +5276,7 @@ class MainActivity : Activity(), CameraController.Callback {
             if (prefs.saveRaw != oldRaw) openedLensId = null
             X2dPalette.green = prefs.x2dGreen
             ui.refreshX2dColors()
+            applyOrientationLock()
             hideBars()
             maybeOpen()
         }

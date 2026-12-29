@@ -676,15 +676,28 @@ class SettingsView(ctx: Context, private val prefs: Prefs, private val lensRepor
     private val dn = resources.displayMetrics.density
     private var nameEdit: EditText? = null
     private var safe = 0
+    private var safeT = 0
+    private var safeB = 0
 
     init {
         isClickable = true
         visibility = GONE
     }
 
-    fun setSafe(l: Int, r: Int) {
+    fun setSafe(l: Int, r: Int, t: Int = safeT, b: Int = safeB) {
         safe = maxOf(l, r)
-        setPadding(safe, 0, safe, 0)
+        safeT = t
+        safeB = b
+        setPadding(safe, safeT, safe, safeB)
+    }
+
+    fun onOrientationChanged() {
+        if (!isOpen) return
+        val savedName = nameEdit?.text?.toString()
+        removeAllViews()
+        setBackgroundColor(bg)
+        build()
+        if (savedName != null) nameEdit?.setText(savedName)
     }
 
     private fun dp(v: Float) = (v * dn).toInt()

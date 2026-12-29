@@ -401,6 +401,9 @@ class DecorView(ctx: Context) : XView(ctx) {
     val vf = RectF()
     var safeL = 0f
     var safeR = 0f
+    var safeT = 0f
+    var safeB = 0f
+    var portraitUi = false
     /** Mức ánh sáng môi trường tự động (LowLight.TIER_*); -1 = chưa có dữ liệu. */
     var sceneTier = -1
     var hideScene = false
@@ -456,8 +459,74 @@ class DecorView(ctx: Context) : XView(ctx) {
         val cx = vf.centerX()
         if (!classic) {
             if (!hideScene && sceneTier in LowLight.TIER_DAYLIGHT..LowLight.TIER_DARK && vf.width() > 0f) {
-                SceneHudDraw.drawXpanMinimal(c, p, cx, h * 0.933f, h, d(1f), sceneTier)
+                val sceneY = if (portraitUi) (vf.bottom + d(18f)) else h * 0.933f
+                SceneHudDraw.drawXpanMinimal(c, p, cx, sceneY, if (portraitUi) w else h, d(1f), sceneTier)
             }
+            return
+        }
+        if (portraitUi) {
+            c.drawColor(Theme.bgClassic)
+            val o = d(5f)
+            val ch = d(2.2f)
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(
+                0f, vf.top - o - ch, 0f, vf.bottom + o + ch,
+                if (Theme.light) intArrayOf(0xFFFFFFFF.toInt(), 0xFFD6D6DC.toInt(), 0xFFA8A8AF.toInt(), 0xFFEFEFF2.toInt())
+                else intArrayOf(0xFFB4B4BA.toInt(), 0xFF55555A.toInt(), 0xFF2E2E32.toInt(), 0xFF84848A.toInt()),
+                floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP
+            )
+            c.drawRoundRect(vf.left - o - ch, vf.top - o - ch, vf.right + o + ch, vf.bottom + o + ch, d(14f), d(14f), p)
+            p.shader = null
+            p.color = 0xFF000000.toInt()
+            c.drawRoundRect(vf.left - o, vf.top - o, vf.right + o, vf.bottom + o, d(12f), d(12f), p)
+
+            val labelY = vf.bottom + o + ch + d(20f)
+            if (sceneTier in LowLight.TIER_DAYLIGHT..LowLight.TIER_DARK) {
+                SceneHudDraw.drawXpanBezel(c, p, cx, labelY, w * 0.42f, w * 0.9f, d(1f), sceneTier)
+            } else {
+                p.style = Paint.Style.FILL
+                p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                p.textSize = d(11f)
+                p.letterSpacing = 0.28f
+                p.textAlign = Paint.Align.CENTER
+                p.color = if (Theme.light) 0xFF8A8A92.toInt() else 0xFFA9A9AF.toInt()
+                c.drawText("XPAN  ·  65:24", cx, labelY + p.textSize * 0.35f, p)
+                p.typeface = Typeface.DEFAULT
+                p.letterSpacing = 0f
+            }
+
+            // Subtle divider separating viewfinder zone from bottom control deck
+            val divY = labelY + d(18f)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = d(1f)
+            p.color = if (Theme.light) 0x22000000 else 0x26FFFFFF
+            c.drawLine(d(16f), divY, w - d(16f), divY, p)
+
+            // Compact HASSELBLAD plaque at the bottom
+            val plaqueY = h - safeB - d(20f)
+            val txt = "HASSELBLAD"
+            p.typeface = logoFace
+            p.textSize = d(13f)
+            p.letterSpacing = 0.24f
+            p.textAlign = Paint.Align.CENTER
+            val tw = p.measureText(txt)
+            val ph = p.textSize * 0.85f
+            val bl = cx - tw / 2f - d(10f)
+            val br = cx + tw / 2f + d(10f)
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(0f, plaqueY - ph, 0f, plaqueY + ph, if (Theme.light) 0xFFFFFFFF.toInt() else 0xFF4A4A4E.toInt(), if (Theme.light) 0xFFD6D6DB.toInt() else 0xFF2A2A2D.toInt(), Shader.TileMode.CLAMP)
+            c.drawRoundRect(bl, plaqueY - ph, br, plaqueY + ph, d(4f), d(4f), p)
+            p.shader = null
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = d(1f)
+            p.color = if (Theme.light) 0xFF9A9AA2.toInt() else 0xFF55555A.toInt()
+            c.drawRoundRect(bl, plaqueY - ph, br, plaqueY + ph, d(4f), d(4f), p)
+            p.style = Paint.Style.FILL
+            p.color = if (Theme.light) 0xFF26262A.toInt() else 0xFFF2F2F2.toInt()
+            c.drawText(txt, cx, plaqueY + p.textSize * 0.33f, p)
+            p.typeface = Typeface.DEFAULT
+            p.letterSpacing = 0f
+            p.textAlign = Paint.Align.LEFT
             return
         }
         val ax = safeL
@@ -1775,6 +1844,7 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
         const val EDIT = 2
         const val THEME = 3
         const val FLASH = 4
+        const val ROTATE = 5
     }
 
     /** Chỉ dùng cho FLASH: 0 = tắt (tia chớp gạch chéo), 1 = bật (tia chớp viền), 2 = luôn bật (tia chớp đặc). */
@@ -1890,6 +1960,32 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
                 c.drawCircle(cx + kn[i] * r * 2f, y, r * 0.085f, p)
                 p.style = oldStyle
             }
+        } else if (kind == ROTATE) {
+            // biểu tượng đổi hướng ngang / dọc (khóa tay, không tự xoay)
+            p.strokeWidth = r * 0.075f
+            p.strokeJoin = Paint.Join.ROUND
+            val oldColor = p.color
+            val targetPortrait = state == 0
+            val pw = if (targetPortrait) r * 0.28f else r * 0.44f
+            val ph = if (targetPortrait) r * 0.44f else r * 0.28f
+            val rect = RectF(cx - pw, cy - ph, cx + pw, cy + ph)
+            if (state == 1) p.color = ORANGE
+            c.drawRoundRect(rect, r * 0.08f, r * 0.08f, p)
+            // Small camera bar/dot inside phone outline
+            val oldStyle = p.style
+            p.style = Paint.Style.FILL
+            if (targetPortrait) c.drawCircle(cx, cy + ph * 0.62f, r * 0.04f, p)
+            else c.drawCircle(cx + pw * 0.62f, cy, r * 0.04f, p)
+            p.style = oldStyle
+            // Curved rotation arc on top-right corner
+            val arc = RectF(cx - r * 0.56f, cy - r * 0.56f, cx + r * 0.56f, cy + r * 0.56f)
+            p.color = oldColor
+            c.drawArc(arc, -75f, 52f, false, p)
+            val tipX = cx + r * 0.56f * cos(Math.toRadians(-23.0)).toFloat()
+            val tipY = cy + r * 0.56f * sin(Math.toRadians(-23.0)).toFloat()
+            c.drawLine(tipX, tipY, tipX - r * 0.14f, tipY - r * 0.04f, p)
+            c.drawLine(tipX, tipY, tipX + r * 0.03f, tipY - r * 0.14f, p)
+            p.strokeJoin = Paint.Join.MITER
         } else {
             p.strokeWidth = r * 0.085f
             val y1 = cy - r * 0.17f
@@ -1911,7 +2007,7 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
         val cy = height / 2f
         val r = min(width, height) / 2f
         p.strokeCap = Paint.Cap.ROUND
-        if (classic && (kind == GEAR || kind == TOGGLE || kind == THEME || kind == FLASH)) {
+        if (classic && (kind == GEAR || kind == TOGGLE || kind == THEME || kind == FLASH || kind == ROTATE)) {
             // nút tròn tối bóng viền mảnh, biểu tượng nét mảnh (theo ảnh mẫu)
             drawRefButton(c, p, cx, cy, r, resources.displayMetrics.density)
             p.style = Paint.Style.STROKE
@@ -1929,7 +2025,7 @@ class IconButtonView(ctx: Context, private val kind: Int) : XView(ctx) {
             c.restore()
             p.color = if (Theme.light) 0xFF3A3A40.toInt() else 0xFFF1F1F4.toInt()
             symbol(c, cx, cy, r * 0.93f)
-        } else if (kind == GEAR || kind == TOGGLE || kind == FLASH) {
+        } else if (kind == GEAR || kind == TOGGLE || kind == FLASH || kind == ROTATE) {
             // ngắm rộng: biểu tượng trần nét mảnh, không nền (theo ảnh mẫu)
             p.style = Paint.Style.STROKE
             p.color = Color.WHITE
@@ -4908,6 +5004,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
     val edit = IconButtonView(ctx, IconButtonView.EDIT)
     val theme = IconButtonView(ctx, IconButtonView.THEME)
     val flash = IconButtonView(ctx, IconButtonView.FLASH)
+    val rotateBtn = IconButtonView(ctx, IconButtonView.ROTATE)
     val wm = WatermarkButtonView(ctx)
     val lutBtn = LutButtonView(ctx)
     val hdrBtn = HdrToggleButtonView(ctx)
@@ -4932,10 +5029,20 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
     private var timerOn = false
     private var safeL = 0
     private var safeR = 0
+    private var safeT = 0
+    private var safeB = 0
     private val dn = resources.displayMetrics.density
 
     var classic: Boolean = true
         set(v) { field = v; applyMode() }
+
+    /** Вертикальный режим (портретный): видоискатель сверху, управление снизу. */
+    var portraitUi: Boolean = false
+        set(v) {
+            if (field == v) return
+            field = v
+            applyMode()
+        }
 
     /** Thân máy X2D II (4:3): bố cục riêng, luôn dùng kiểu giả máy ảnh. */
     var x2d: Boolean = false
@@ -5000,7 +5107,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         }
         // toàn bộ giao diện camera nằm trong `content` (thu nhỏ sang trái khi mở ngăn kéo); ngăn kéo + khay nằm đè lên trên
         // đặt letterbox169 phía trên lensFx để hiệu ứng Zoom Blur khi đổi cam luôn nằm gọn trong khung 16:9
-        for (v in listOf<View>(decor, x2dDecor, texture, freeze, deOverlay, starOverlay, fx, lensShutter, lensFx, letterbox169, frame, hud, focusBox, lunaFrame, hqFx, nightFx, leFx, panoFx, apertureHud, ev, ladder, pills, curtain, x2dPowerBeacon, shutter, keyAlbum, keyMenu, thumb, procPct, filterBtn, toggle, gear, edit, theme, flash, wm, lutBtn, starBtn, hdrBtn, led, proc, night, lever, keyFilter, keyTune, sideGear, sideFlash, dial, modeBtn, dialSwitch, x2dPadCard, x2dBoot, x2dCard, x2dPopup, modePopup, starPopup, fly)) {
+        for (v in listOf<View>(decor, x2dDecor, texture, freeze, deOverlay, starOverlay, fx, lensShutter, lensFx, letterbox169, frame, hud, focusBox, lunaFrame, hqFx, nightFx, leFx, panoFx, apertureHud, ev, ladder, pills, curtain, x2dPowerBeacon, shutter, keyAlbum, keyMenu, thumb, procPct, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, wm, lutBtn, starBtn, hdrBtn, led, proc, night, lever, keyFilter, keyTune, sideGear, sideFlash, dial, modeBtn, dialSwitch, x2dPadCard, x2dBoot, x2dCard, x2dPopup, modePopup, starPopup, fly)) {
             content.addView(v)
         }
         lever.visibility = GONE
@@ -5016,10 +5123,12 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         applyMode()
     }
 
-    fun setSafe(l: Int, r: Int) {
-        safeL = l; safeR = r
+    fun setSafe(l: Int, r: Int, t: Int = safeT, b: Int = safeB) {
+        safeL = l; safeR = r; safeT = t; safeB = b
         decor.safeL = l.toFloat()
         decor.safeR = r.toFloat()
+        decor.safeT = t.toFloat()
+        decor.safeB = b.toFloat()
         requestLayout()
     }
 
@@ -5030,7 +5139,10 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         theme.visibility = if (cls && !x2d) VISIBLE else GONE
         if (!drawerOpen) drawer.visibility = GONE
         setBackgroundColor(if (cls) Theme.bgClassic else Theme.bgFull)
-        for (v in listOf<XView>(decor, x2dDecor, frame, focusBox, ev, ladder, pills, shutter, filterBtn, toggle, gear, edit, theme, flash, wm, lutBtn, hdrBtn, led, proc, night, lever, hud, keyFilter, keyTune, keyAlbum, keyMenu, sideGear, sideFlash, dial, modeBtn, dialSwitch)) v.classic = cls
+        for (v in listOf<XView>(decor, x2dDecor, frame, focusBox, ev, ladder, pills, shutter, filterBtn, toggle, gear, edit, theme, flash, rotateBtn, wm, lutBtn, hdrBtn, led, proc, night, lever, hud, keyFilter, keyTune, keyAlbum, keyMenu, sideGear, sideFlash, dial, modeBtn, dialSwitch)) v.classic = cls
+        decor.portraitUi = portraitUi
+        rotateBtn.state = if (portraitUi) 1 else 0
+        rotateBtn.visibility = VISIBLE
         // thân máy X2D II: nền + thông tin màn hình + phím giả + bánh xe; các nút gốc (bộ lọc, chỉnh sửa) nằm dưới phím giả, trong suốt
         decor.visibility = if (x2d) GONE else VISIBLE
         x2dDecor.visibility = if (x2d) VISIBLE else GONE
@@ -5047,9 +5159,9 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         // cài đặt + flash đã có nút riêng ở cạnh trái thân máy; nút sáng/tối không có trên X2D II
         gear.visibility = if (x2d) GONE else VISIBLE
         flash.visibility = if (x2d) GONE else VISIBLE
-        // nút menu (XPAN → X2D II) và đồng hồ xử lí nằm dọc trong phím thứ tư
-        wm.rotation = if (x2d) -90f else 0f
-        proc.rotation = if (x2d) -90f else 0f
+        // nút menu (XPAN → X2D II) và đồng hồ xử lí nằm dọc trong phím thứ tư (горизонтально в портретном режиме)
+        wm.rotation = if (x2d && !portraitUi) -90f else 0f
+        proc.rotation = if (x2d && !portraitUi) -90f else 0f
         proc.x2dStyle = x2d
         shutter.x2dStyle = x2d
         if (!x2d) {
@@ -5088,9 +5200,9 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         wm.alpha = if (x2d) 0f else 1f          // phím menu X2D II vẽ bởi keyMenu nằm dưới; wm chỉ nhận chạm
         frame.minimal = x2d
         wm.label = if (x2d) "X2D II" else "XPAN"
-        ladder.visibility = if (classic && !x2d) VISIBLE else GONE
-        pills.visibility = if (!classic || x2d) VISIBLE else GONE
-        pills.vertical = true
+        ladder.visibility = if (classic && !x2d && !portraitUi) VISIBLE else GONE
+        pills.visibility = if (!classic || x2d || portraitUi) VISIBLE else GONE
+        pills.vertical = !portraitUi
         lensFx.classic = cls
         for (v in listOf<View>(texture, freeze, deOverlay, fx, lensFx, lensShutter, hqFx, nightFx, leFx)) v.invalidateOutline()
         requestLayout()
@@ -5232,13 +5344,20 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val dw = DRAWER_DP * dn
-        val s = (w - dw) / w
-        val sc = 1f - (1f - s) * drawerP
-        content.pivotX = 0f
-        content.pivotY = h / 2f
-        content.scaleX = sc
-        content.scaleY = sc
+        val dw = if (portraitUi) min(w * 0.56f, 220f * dn) else DRAWER_DP * dn
+        if (portraitUi) {
+            content.pivotX = 0f
+            content.pivotY = h / 2f
+            content.scaleX = 1f
+            content.scaleY = 1f
+        } else {
+            val s = (w - dw) / w
+            val sc = 1f - (1f - s) * drawerP
+            content.pivotX = 0f
+            content.pivotY = h / 2f
+            content.scaleX = sc
+            content.scaleY = sc
+        }
         // giao diện ngắm rộng: tab XPAN × luôn ló ra ở mép phải làm nút kéo; giả máy ảnh thì ẩn hẳn khi đóng
         val closedOff = dw + 24f * dn
         val off = (1f - drawerP) * closedOff
@@ -5299,7 +5418,14 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         val w = (r - l).toFloat()
         val h = (b - t).toFloat()
         if (w <= 0f || h <= 0f) return
-        if (x2d) { layoutX2d(w, h); return }
+        if (x2d) {
+            if (portraitUi) layoutX2dPortrait(w, h) else layoutX2d(w, h)
+            return
+        }
+        if (portraitUi) {
+            layoutXpanPortrait(w, h)
+            return
+        }
         // giao diện tối giản: khung ngắm nằm chính giữa màn hình (đối xứng hai bên, tránh tai thỏ)
         val side = max(safeL, safeR).toFloat()
         // toàn màn: lấy lề an toàn lớn hơn ở CẢ HAI bên để khung ngắm luôn đối xứng, không lệch về phải
@@ -5323,6 +5449,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
             placeC(flash, bx + btn * 1.3f, by, btn, btn)         // flash ngay bên phải nút cài đặt
             placeC(theme, bx + btn * 2.6f, by, btn, btn)
             placeC(toggle, bx, h - by, btn, btn)
+            placeC(rotateBtn, bx + btn * 1.3f, h - by, btn, btn)
         } else {
             // ngắm rộng: hai biểu tượng trần ở hai góc trái, nằm ngoài khung ngắm
             val bx = ax + aw * 0.055f
@@ -5330,6 +5457,7 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
             placeC(flash, bx + btn * 1.3f, h * 0.067f, btn, btn)
             placeC(theme, bx + btn * 1.3f, h * 0.067f, btn, btn)
             placeC(toggle, bx, h * 0.933f, btn, btn)
+            placeC(rotateBtn, bx + btn * 1.3f, h * 0.933f, btn, btn)
         }
 
 
@@ -5539,13 +5667,296 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
             place(lever, l, t, shCx + rim, shCy + max(reach, rim))
         }
         // ngăn kéo bộ lọc bên phải + khay cuộn dọc bên trong
-        val dw = DRAWER_DP * dn
+        val dw = if (portraitUi) min(w * 0.56f, 220f * dn) else DRAWER_DP * dn
         place(drawer, w - dw - drawer.tabW, 0f, w, h)
-        place(palette, w - dw + 10f * dn, 10f * dn, w - 6f * dn, h - 14f * dn)
+        val topPad = if (portraitUi) (safeT + 10f * dn) else 10f * dn
+        val botPad = if (portraitUi) (safeB + 14f * dn) else 14f * dn
+        place(palette, w - dw + 10f * dn, topPad, w - 6f * dn, h - botPad)
         // mũi tên back: góc trên, sát mép trái ngăn kéo (không bị thu nhỏ theo khung camera)
-        placeC(back, w - dw - dn * 26f, dn * 36f, dn * 34f, dn * 34f)
+        placeC(back, w - dw - dn * 26f, topPad + dn * 26f, dn * 34f, dn * 34f)
         place(splash, 0f, 0f, w, h)
         applyDrawer()
+    }
+
+    /**
+     * Вертикальный режим XPAN (Classic и Full):
+     * Верхняя панель утилит -> Видоискатель 65:24 наверху -> Горизонтальный зум-переключатель ->
+     * Нижняя дека управления (фильтры, правки, спуск / таймер, переключение камеры, альбом).
+     */
+    private fun layoutXpanPortrait(w: Float, h: Float) {
+        val ax = safeL.toFloat()
+        val ay = safeT.toFloat()
+        val aw = (w - safeL - safeR).coerceAtLeast(100f)
+        val ah = (h - safeT - safeB).coerceAtLeast(200f)
+
+        val btn = min(dn * 38f, aw * 0.10f)
+        val topBarY = ay + dn * 28f
+
+        // Верхняя панель: слева (настройки, вспышка, тема, поворот), справа (LUT, LED, XPAN/WM)
+        val leftX = ax + dn * 26f
+        placeC(gear, leftX, topBarY, btn, btn)
+        placeC(flash, leftX + btn * 1.12f, topBarY, btn, btn)
+        if (classic) {
+            placeC(theme, leftX + btn * 2.24f, topBarY, btn, btn)
+            placeC(rotateBtn, leftX + btn * 3.36f, topBarY, btn, btn)
+        } else {
+            placeC(rotateBtn, leftX + btn * 2.24f, topBarY, btn, btn)
+        }
+
+        val wmW = dn * 66f
+        val wmH = dn * 34f
+        val rightEdge = ax + aw - dn * 10f
+        placeC(wm, rightEdge - wmW / 2f, topBarY, wmW, wmH)
+        placeC(proc, rightEdge - wmW / 2f, topBarY, wmW, wmH)
+
+        val lutW = dn * 46f
+        val lutCx = rightEdge - wmW - dn * 6f - lutW / 2f
+        lutBtn.round = false
+        lutBtn.visibility = VISIBLE
+        placeC(lutBtn, lutCx, topBarY, lutW, dn * 34f)
+
+        val ledW = dn * 13f
+        val ledCx = lutCx - lutW / 2f - dn * 5f - ledW / 2f
+        led.visibility = VISIBLE
+        placeC(led, ledCx, topBarY, ledW, ledW)
+
+        // Видоискатель наверху
+        val sidePad = dn * 10f
+        val vfW = (aw - 2f * sidePad).coerceAtLeast(80f)
+        val vfH = min(vfW / Body.ratio, ah * 0.42f)
+        val vfL = ax + (aw - vfW) / 2f
+        val vfT = topBarY + btn * 0.5f + dn * 18f
+        vf.set(vfL, vfT, vfL + vfW, vfT + vfH)
+        decor.vf.set(vf)
+        placeViewport(w, h)
+
+        // Вторая компактная строка прямо под видоискателем (HDR, Starburst, Ночь)
+        val subBarY = vf.bottom + (if (classic) dn * 54f else dn * 38f)
+        val starD = dn * 30f
+        val hdrW = dn * 48f
+        val hdrH = dn * 30f
+        hdrBtn.x2dStyle = false
+        hdrBtn.visibility = VISIBLE
+        starBtn.visibility = VISIBLE
+        placeC(hdrBtn, ax + aw - dn * 34f, subBarY, hdrW, hdrH)
+        placeC(starBtn, ax + aw - dn * 34f - hdrW / 2f - dn * 12f - starD / 2f, subBarY, starD, starD)
+        val nW = dn * 76f
+        placeC(night, vf.left + nW / 2f, subBarY, nW, dn * 30f)
+
+        // EV внутри левого края видоискателя
+        val evH = min(vfH * 0.86f, dn * 150f)
+        place(ev, vf.left + dn * 8f, vf.centerY() - evH / 2f, vf.left + dn * 76f, vf.centerY() + evH / 2f)
+
+        // Pop-up Starburst
+        place(starPopup, 0f, 0f, w, h)
+        starPopup.anchor.set(starBtn.left.toFloat(), starBtn.top.toFloat(), starBtn.right.toFloat(), starBtn.bottom.toFloat())
+        val popHalfW = dn * 104f
+        val popCx = starBtn.x.coerceIn(ax + popHalfW + dn * 8f, ax + aw - popHalfW - dn * 8f)
+        val popTop = starBtn.bottom.toFloat() + dn * 6f
+        starPopup.gripRect.set(popCx - popHalfW, popTop - dn * 10f, popCx + popHalfW, popTop + dn * 204f)
+
+        // Нижняя дека управления (от subBarY до низа экрана)
+        val deckTop = subBarY + dn * 28f
+        val deckBot = ay + ah - (if (classic) dn * 46f else dn * 16f)
+        val deckH = (deckBot - deckTop).coerceAtLeast(dn * 180f)
+
+        // Ряд 1: горизонтальные кнопки фокусных расстояний (14 / 35 / 85)
+        val pillsY = deckTop + deckH * 0.16f
+        val n = pills.labels.size
+        pills.sizeScale = 1.0f
+        val maxScale = if (n > 0) ((aw - dn * 48f) / (n * dn * 42f)).coerceIn(0.70f, 1.15f) else 1f
+        pills.sizeScale = maxScale
+        val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
+        val ph = pills.pillSize() + pills.pad() * 2f
+        placeC(pills, ax + aw / 2f, pillsY, pw, ph)
+
+        // Ряд 2: редактирование (слева) и фильтры (справа)
+        val midRowY = deckTop + deckH * 0.44f
+        val actBtn = dn * 48f
+        placeC(edit, ax + aw * 0.24f, midRowY, actBtn, actBtn)
+        placeC(filterBtn, ax + aw * 0.76f, midRowY, if (classic) dn * 68f else actBtn, actBtn)
+
+        // Ряд 3 (основной): переключатель корпуса (слева), большой спуск (центр), альбом (справа)
+        val shY = deckTop + deckH * 0.77f
+        val shSz = min(dn * 86f, min(aw * 0.25f, deckH * 0.36f))
+        val leverR = shSz * 0.30f
+        placeC(shutter, ax + aw / 2f, shY, shSz, shSz)
+
+        val sideBtn = dn * 46f
+        placeC(toggle, ax + aw * 0.19f, shY, sideBtn, sideBtn)
+
+        val th = dn * 54f
+        val thX = ax + aw * 0.81f
+        placeC(thumb, thX, shY, th, th)
+        procPct.compactMode = false
+        placeC(procPct, thX, shY - th / 2f - dn * 12f, dn * 42f, dn * 17f)
+
+        lunaFrame.albumCenterFromRight = (vf.right - thX).coerceAtLeast(0f)
+        if (!classic) {
+            syncXpanTopBarBounds(animate = false)
+        }
+        placeTail(w, h, ax + aw / 2f, shY, shSz, leverR)
+    }
+
+    /**
+     * Вертикальный режим X2D II (4:3 / 16:9):
+     * Верхняя полоса кнопок -> Металлический верх + черный безель с экраном 4:3 сверху ->
+     * 4 кнопки в горизонтальном ряду под экраном -> Кожаная дека управления снизу.
+     */
+    private fun layoutX2dPortrait(w: Float, h: Float) {
+        val ax = safeL.toFloat()
+        val ay = safeT.toFloat()
+        val aw = (w - safeL - safeR).coerceAtLeast(100f)
+        val ah = (h - safeT - safeB).coerceAtLeast(200f)
+        val s = (aw / 460f).coerceIn(0.6f, 1.35f)
+        val dc = x2dDecor
+        dc.unit = s
+        dc.body.set(0f, 0f, w, h)
+
+        // Верхняя полоса боковых кнопок (Настройки, Вспышка, HDR, Поворот)
+        val topY = ay + dn * 24f
+        val sideD = dn * 32f
+        sideGear.shapeW = dn * 46f
+        sideGear.shapeH = dn * 24f
+        placeC(sideGear, ax + dn * 36f, topY, dn * 50f, dn * 30f)
+        sideFlash.shapeW = dn * 28f
+        sideFlash.shapeH = dn * 28f
+        placeC(sideFlash, ax + dn * 88f, topY, sideD, sideD)
+        hdrBtn.x2dStyle = true
+        hdrBtn.shapeW = dn * 48f
+        hdrBtn.shapeH = dn * 24f
+        hdrBtn.visibility = VISIBLE
+        placeC(hdrBtn, ax + aw - dn * 86f, topY, dn * 52f, dn * 30f)
+        rotateBtn.visibility = VISIBLE
+        placeC(rotateBtn, ax + aw - dn * 32f, topY, sideD, sideD)
+
+        // Верхний блок: slab + bezel + экран 4:3 наверху
+        val slabM = dn * 8f
+        val slabL = ax + slabM
+        val slabR = ax + aw - slabM
+        val slabT = topY + dn * 22f
+        val bezPad = dn * 6f
+        val vfPad = dn * 5f
+        val maxVfW = (slabR - slabL) - 2f * (bezPad + vfPad)
+        val maxVfH = ah * 0.48f
+        var vfW = maxVfW
+        var vfH = vfW * 3f / 4f
+        if (vfH > maxVfH) {
+            vfH = maxVfH
+            vfW = vfH * 4f / 3f
+        }
+        val vfL = ax + (aw - vfW) / 2f
+        val vfT = slabT + bezPad + vfPad
+        vf.set(vfL, vfT, vfL + vfW, vfT + vfH)
+        dc.vf.set(vf)
+        decor.vf.set(vf)
+        x2dBoot.cornerR = vfRadius
+        place(x2dBoot, vf.left, vf.top, vf.right, vf.bottom)
+
+        val wordH = dn * 26f
+        val bezB = vf.bottom + wordH
+        dc.bezel.set(vf.left - vfPad, vf.top - vfPad, vf.right + vfPad, bezB)
+        dc.word.set(vf.left + vfW * 0.2f, vf.bottom, vf.right - vfW * 0.2f, bezB)
+
+        // 4 кнопки в горизонтальном ряду прямо под экраном
+        val keyRowH = dn * 34f
+        val keyGap = dn * 6f
+        val keyY = bezB + dn * 6f + keyRowH / 2f
+        val slabB = keyY + keyRowH / 2f + dn * 8f
+        dc.slab.set(slabL, slabT, slabR, slabB)
+        dc.ledX = slabR - dn * 10f
+        dc.ledY = bezB - dn * 10f
+
+        val keyTotalW = (dc.bezel.width() - 3f * keyGap)
+        val keyW = keyTotalW / 4f
+        val kx0 = dc.bezel.left + keyW / 2f
+        val kx1 = kx0 + keyW + keyGap
+        val kx2 = kx1 + keyW + keyGap
+        val kx3 = kx2 + keyW + keyGap
+
+        placeC(keyFilter, kx0, keyY, keyW, keyRowH)
+        placeC(filterBtn, kx0, keyY, keyW, keyRowH)
+        placeC(keyTune, kx1, keyY, keyW, keyRowH)
+        placeC(edit, kx1, keyY, keyW, keyRowH)
+        placeC(keyAlbum, kx2, keyY, keyW, keyRowH)
+        val tSz = (keyRowH - dn * 8f).coerceAtLeast(dn * 20f)
+        placeC(thumb, kx2, keyY, tSz, tSz)
+        procPct.compactMode = true
+        placeC(procPct, kx2, keyY, tSz + dn * 2f, tSz + dn * 2f)
+        placeC(keyMenu, kx3, keyY, keyW, keyRowH)
+        placeC(wm, kx3, keyY, keyW, keyRowH)
+        placeC(proc, kx3, keyY, keyW, keyRowH)
+
+        // Нижняя кожаная дека управления (grip) на всю ширину
+        val gripT = slabB + dn * 8f
+        val gripB = ay + ah - dn * 8f
+        dc.grip.set(slabL, gripT, slabR, gripB)
+        val gripH = (gripB - gripT).coerceAtLeast(dn * 180f)
+        val gripCx = dc.grip.centerX()
+
+        placeViewport(w, h)
+
+        // Ряд 1 деки: LUT (слева) · Колесо EV/MF (центр) · Starburst (справа)
+        val r1Y = gripT + gripH * 0.17f
+        val lutD = dn * 38f
+        lutBtn.round = true
+        lutBtn.visibility = VISIBLE
+        led.visibility = GONE
+        placeC(lutBtn, dc.grip.left + dn * 36f, r1Y, lutD, lutD)
+        val dialW = (dc.grip.width() - lutD * 2f - dn * 56f).coerceIn(dn * 130f, dn * 220f)
+        placeC(dial, gripCx, r1Y, dialW, dn * 34f)
+        placeC(starBtn, dc.grip.right - dn * 36f, r1Y, lutD, lutD)
+
+        // Ряд 2 деки: кнопки фокусных расстояний (горизонтально) + кнопка режима съемки
+        val r2Y = gripT + gripH * 0.42f
+        val n = pills.labels.size
+        val mbW = dn * 108f
+        val mbH = dn * 30f
+        val availPillsW = (dc.grip.width() - mbW - dn * 44f).coerceAtLeast(dn * 100f)
+        val fitScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.62f, 1.08f) else 1f
+        pills.sizeScale = fitScale
+        val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
+        val ph = pills.pillSize() + pills.pad() * 2f
+        placeC(pills, dc.grip.left + dn * 18f + pw / 2f, r2Y, pw, ph)
+        placeC(modeBtn, dc.grip.right - dn * 18f - mbW / 2f, r2Y, mbW, mbH)
+
+        // Ряд 3 деки: EV⇄MF (слева) · Огромная оранжевая кнопка спуска (центр) · Гравировка (справа)
+        val r3Y = gripT + gripH * 0.74f
+        val shSz = min(dn * 92f, gripH * 0.42f) / 0.92f
+        x2dPowerBeacon.buttonRadius = shSz * 0.5f * 0.92f
+        val beaconSz = shSz * 2.08f
+        placeC(x2dPowerBeacon, gripCx, r3Y, beaconSz, beaconSz)
+        placeC(shutter, gripCx, r3Y, shSz, shSz)
+
+        val dsd = dn * 42f
+        placeC(dialSwitch, dc.grip.left + dn * 46f, r3Y, dsd, dsd)
+
+        val engW = min(dn * 78f, dc.grip.width() * 0.22f)
+        val engH = engW * 110f / 132f
+        val engCx = dc.grip.right - dn * 46f
+        dc.engrave.set(engCx - engW / 2f, r3Y - engH / 2f, engCx + engW / 2f, r3Y + engH / 2f)
+
+        // Pop-ups и бейджи
+        val rowY = vf.top + dn * 24f
+        placeC(night, vf.centerX(), rowY, dn * 78f, dn * 30f)
+        place(modePopup, 0f, 0f, w, h)
+        modePopup.anchor.set(modeBtn.left.toFloat(), modeBtn.top.toFloat(), modeBtn.right.toFloat(), modeBtn.bottom.toFloat())
+        place(starPopup, 0f, 0f, w, h)
+        starPopup.gripRect.set(dc.grip)
+        starPopup.anchor.set(starBtn.left.toFloat(), starBtn.top.toFloat(), starBtn.right.toFloat(), starBtn.bottom.toFloat())
+
+        val cardW = dn * 144f
+        val cardH = dn * 48f
+        val cardCx = dc.grip.right - dn * 16f - cardW / 2f
+        val cardCy = r2Y
+        placeC(x2dCard, cardCx, cardCy, cardW, cardH)
+        place(x2dPopup, cardCx - cardW / 2f, cardCy + cardH / 2f + dn * 6f, cardCx + cardW / 2f, (gripB - dn * 8f).coerceAtLeast(cardCy + cardH))
+
+        val pcW = min(vf.width() * 0.48f, dn * 160f)
+        val pcH = pcW * 0.80f
+        place(x2dPadCard, vf.right - dn * 7f - pcW, vf.bottom - dn * 7f - pcH, vf.right - dn * 7f, vf.bottom - dn * 7f)
+
+        placeTail(w, h, gripCx, r3Y, shSz * 0.92f, shSz * 0.92f * 0.30f)
     }
 
     /**
@@ -5617,6 +6028,8 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         sideFlash.shapeW = 30f * s
         sideFlash.shapeH = 30f * s
         placeC(sideFlash, railX, py(157f), hit, max(30f * s, dn * 30f))
+        rotateBtn.visibility = VISIBLE
+        placeC(rotateBtn, railX, py(252f), hit, max(30f * s, dn * 30f))
         hdrBtn.x2dStyle = true
         hdrBtn.shapeW = 26f * s
         hdrBtn.shapeH = 78f * s

@@ -44,6 +44,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("lens_fx", 0).coerceIn(0, 1)
         set(v) = sp.edit().putInt("lens_fx", v).apply()
 
+    /** Режим вертикального интерфейса (портретная ориентация): false = горизонтальный (по умолчанию), true = вертикальный (видоискатель сверху, управление снизу). */
+    var portraitUi: Boolean
+        get() = sp.getBoolean("portrait_ui", false)
+        set(v) = sp.edit().putBoolean("portrait_ui", v).apply()
+
     /** Thân máy: false = XPAN (65:24), true = X2D II (4:3). */
     var x2d: Boolean
         get() = sp.getBoolean("x2d", false)
