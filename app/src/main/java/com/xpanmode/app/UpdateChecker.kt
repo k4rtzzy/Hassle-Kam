@@ -12,6 +12,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -196,24 +203,97 @@ object UpdateChecker {
         return m.groupValues[1].toLongOrNull()
     }
 
-    private fun formatChangelog(raw: String): String {
+    private fun renderMarkdown(raw: String): CharSequence {
         val text = raw.trim()
         if (text.isEmpty()) return ""
-        val out = StringBuilder()
-        for (line in text.lines()) {
-            var l = line.trimEnd()
-            if (l.startsWith("### ")) l = l.removePrefix("### ").trim()
-            else if (l.startsWith("## ")) l = l.removePrefix("## ").trim()
-            else if (l.startsWith("# ")) l = l.removePrefix("# ").trim()
-            else if (l.trimStart().startsWith("- ")) {
-                val lead = l.indexOf("- ")
-                l = "  ".repeat((lead / 2).coerceAtMost(2)) + "• " + l.substring(lead + 2)
+        val sb = SpannableStringBuilder()
+        val lines = text.lines()
+        val inlineBold = Regex("""\*\*(.+?)\*\*|__(.+?)__""")
+        val inlineCode = Regex("""`([^`]+)`""")
+        val inlineLink = Regex("""\[([^\]]+)]\(([^)]+)\)""")
+
+        fun appendInline(target: SpannableStringBuilder, src: String, baseColor: Int) {
+            var i = 0
+            while (i < src.length) {
+                val mBold = inlineBold.find(src, i)
+                val mCode = inlineCode.find(src, i)
+                val mLink = inlineLink.find(src, i)
+                val next = listOfNotNull(mBold, mCode, mLink).minByOrNull { it.range.first }
+                if (next == null) {
+                    val s = target.length
+                    target.append(src.substring(i))
+                    if (baseColor != 0) target.setSpan(ForegroundColorSpan(baseColor), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    break
+                }
+                if (next.range.first > i) {
+                    val s = target.length
+                    target.append(src.substring(i, next.range.first))
+                    if (baseColor != 0) target.setSpan(ForegroundColorSpan(baseColor), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                when (next) {
+                    mBold -> {
+                        val content = next.groupValues[1].ifEmpty { next.groupValues[2] }
+                        val s = target.length
+                        target.append(content)
+                        target.setSpan(StyleSpan(Typeface.BOLD), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        target.setSpan(ForegroundColorSpan(Color.WHITE), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    mCode -> {
+                        val content = next.groupValues[1]
+                        val s = target.length
+                        target.append(content)
+                        target.setSpan(TypefaceSpan("monospace"), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        target.setSpan(RelativeSizeSpan(0.90f), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        target.setSpan(BackgroundColorSpan(0xFF282C34.toInt()), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        target.setSpan(ForegroundColorSpan(0xFFFFB86C.toInt()), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    mLink -> {
+                        val label = next.groupValues[1]
+                        val s = target.length
+                        target.append(label)
+                        target.setSpan(ForegroundColorSpan(0xFFF47B20.toInt()), s, target.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                i = next.range.last + 1
             }
-            l = l.replace("**", "").replace("`", "")
-            if (out.isNotEmpty()) out.append('\n')
-            out.append(l)
         }
-        return out.toString().trim()
+
+        for ((idx, rawLine) in lines.withIndex()) {
+            val line = rawLine.trimEnd()
+            if (idx > 0) sb.append('\n')
+            val trimmed = line.trim()
+            when {
+                trimmed.isEmpty() -> continue
+                trimmed.matches(Regex("^[-*_]{3,}$")) -> {
+                    val s = sb.length
+                    sb.append("────────────────")
+                    sb.setSpan(ForegroundColorSpan(0xFF343842.toInt()), s, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### ") -> {
+                    val level = when {
+                        trimmed.startsWith("### ") -> 3
+                        trimmed.startsWith("## ") -> 2
+                        else -> 1
+                    }
+                    val content = trimmed.substring(level + 1).trim()
+                    val s = sb.length
+                    sb.append(content)
+                    sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(RelativeSizeSpan(if (level == 3) 1.02f else 1.08f), s, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(if (level == 3) Color.WHITE else 0xFFF47B20.toInt()), s, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
+                    val leadSpaces = line.indexOfFirst { it != ' ' && it != '\t' }.coerceAtLeast(0)
+                    val indent = if (leadSpaces >= 2) "    ◦ " else "• "
+                    val bs = sb.length
+                    sb.append(indent)
+                    sb.setSpan(ForegroundColorSpan(0xFFF47B20.toInt()), bs, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    appendInline(sb, trimmed.substring(2).trim(), 0xFFD8DCE2.toInt())
+                }
+                else -> appendInline(sb, trimmed, 0xFFD8DCE2.toInt())
+            }
+        }
+        return sb
     }
 
     private fun openWithRedirects(initialUrl: String): HttpURLConnection {
@@ -318,11 +398,11 @@ object UpdateChecker {
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             isVerticalScrollBarEnabled = true
         }
-        val formatted = formatChangelog(info.changelog)
+        val formatted = renderMarkdown(info.changelog)
         val notesTv = TextView(activity).apply {
-            text = formatted.ifEmpty { tr("Đã có bản phát hành mới trên GitHub.") }
+            text = if (formatted.isNotEmpty()) formatted else tr("Đã có bản phát hành mới trên GitHub.")
             textSize = 13f
-            setLineSpacing(dp(2f).toFloat(), 1.18f)
+            setLineSpacing(dp(2.5f).toFloat(), 1.18f)
             setTextColor(0xFFD8DCE2.toInt())
         }
         notesBox.addView(notesTv)
