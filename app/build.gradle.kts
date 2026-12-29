@@ -21,8 +21,8 @@ android {
         applicationId = "com.xpanmode.app"
         minSdk = 29          // Camera2 physical camera id (API 28+) + MediaStore scoped storage (API 29+)
         targetSdk = 34
-        versionCode = 84
-        versionName = "8.1 New Year beta 2 (fix 8)"
+        versionCode = 85
+        versionName = "8.1 New Year beta 2 (fix 9)"
     }
 
     // Release signing credentials are read from environment variables or local.properties (gitignored).

@@ -163,12 +163,13 @@ class PalettePadView(ctx: Context) : View(ctx) {
         if (!moving) { kx = tx; ky = ty }
 
         // lưới chấm: chấm gần núm nở to + sáng; hàng/cột đi qua núm sáng hơn (đường chữ thập chấm)
-        val cols = 9
+        val wide = w > 210f * dn
+        val cols = if (wide) 19 else 9
         val gap = (w - 2f * pad) / (cols - 1)
-        val rows = Math.round((h - 2f * pad) / gap) + 1
+        val rows = (Math.round((h - 2f * pad) / gap) + 1).coerceAtLeast(3)
         val gy = (h - 2f * pad) / (rows - 1).coerceAtLeast(1)
-        val lens = (22f + 14f * press) * dn
-        val base = 1.15f * dn
+        val lens = ((if (wide) 26f else 22f) + 14f * press) * dn
+        val base = (if (wide) 1.05f else 1.15f) * dn
         for (j in 0 until rows) {
             val y = pad + j * gy
             for (i in 0 until cols) {
