@@ -495,8 +495,8 @@ class DecorView(ctx: Context) : XView(ctx) {
                 p.letterSpacing = 0f
             }
 
-            // Subtle divider separating viewfinder zone from bottom control deck
-            val divY = labelY + d(18f)
+            // Subtle divider separating viewfinder + HDR/Starburst row from bottom control deck
+            val divY = vf.bottom + d(82f)
             p.style = Paint.Style.STROKE
             p.strokeWidth = d(1f)
             p.color = if (Theme.light) 0x22000000 else 0x26FFFFFF
@@ -5765,32 +5765,32 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         led.visibility = VISIBLE
         placeC(led, ledCx, topBarY, ledW, ledW)
 
-        // Видоискатель наверху
-        val sidePad = dn * 10f
+        // Видоискатель наверху (увеличен по ширине с аккуратным отступом)
+        val sidePad = dn * 8f
         val vfW = (aw - 2f * sidePad).coerceAtLeast(80f)
-        val vfH = min(vfW / Body.ratio, ah * 0.42f)
+        val vfH = min(vfW / Body.ratio, ah * 0.44f)
         val vfL = ax + (aw - vfW) / 2f
-        val vfT = topBarY + btn * 0.5f + dn * 18f
+        val vfT = topBarY + btn * 0.5f + dn * 14f
         vf.set(vfL, vfT, vfL + vfW, vfT + vfH)
         decor.vf.set(vf)
         placeViewport(w, h)
 
-        // Вторая компактная строка прямо под видоискателем (HDR, Starburst, Ночь)
-        val subBarY = vf.bottom + (if (classic) dn * 54f else dn * 38f)
+        // Вторая компактная строка под подписью 65:24 (Ночь слева, Starburst + HDR справа) — строго ВЫШЕ разделителя
+        val subBarY = vf.bottom + (if (classic) dn * 60f else dn * 36f)
         val starD = dn * 30f
         val hdrW = dn * 48f
         val hdrH = dn * 30f
         hdrBtn.x2dStyle = false
         hdrBtn.visibility = VISIBLE
         starBtn.visibility = VISIBLE
-        placeC(hdrBtn, ax + aw - dn * 34f, subBarY, hdrW, hdrH)
-        placeC(starBtn, ax + aw - dn * 34f - hdrW / 2f - dn * 12f - starD / 2f, subBarY, starD, starD)
+        placeC(hdrBtn, ax + aw - dn * 36f, subBarY, hdrW, hdrH)
+        placeC(starBtn, ax + aw - dn * 36f - hdrW / 2f - dn * 12f - starD / 2f, subBarY, starD, starD)
         val nW = dn * 76f
         placeC(night, vf.left + nW / 2f, subBarY, nW, dn * 30f)
 
-        // EV внутри левого края видоискателя
-        val evH = min(vfH * 0.86f, dn * 150f)
-        place(ev, vf.left + dn * 8f, vf.centerY() - evH / 2f, vf.left + dn * 76f, vf.centerY() + evH / 2f)
+        // EV внутри левого края видоискателя (аккуратно вписан между белыми уголками)
+        val evH = min(vfH * 0.72f, dn * 120f)
+        place(ev, vf.left + dn * 8f, vf.centerY() - evH / 2f, vf.left + dn * 74f, vf.centerY() + evH / 2f)
 
         // Pop-up Starburst
         place(starPopup, 0f, 0f, w, h)
@@ -5800,41 +5800,36 @@ class CameraLayout(ctx: Context) : ViewGroup(ctx) {
         val popTop = starBtn.bottom.toFloat() + dn * 6f
         starPopup.gripRect.set(popCx - popHalfW, popTop - dn * 10f, popCx + popHalfW, popTop + dn * 204f)
 
-        // Нижняя дека управления (от subBarY до низа экрана)
-        val deckTop = subBarY + dn * 28f
-        val deckBot = ay + ah - (if (classic) dn * 46f else dn * 16f)
-        val deckH = (deckBot - deckTop).coerceAtLeast(dn * 180f)
-
-        // Ряд 1: горизонтальные кнопки фокусных расстояний (14 / 35 / 85)
-        val pillsY = deckTop + deckH * 0.16f
-        val n = pills.labels.size
-        pills.sizeScale = 1.0f
-        val maxScale = if (n > 0) ((aw - dn * 48f) / (n * dn * 42f)).coerceIn(0.70f, 1.15f) else 1f
-        pills.sizeScale = maxScale
-        val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
-        val ph = pills.pillSize() + pills.pad() * 2f
-        placeC(pills, ax + aw / 2f, pillsY, pw, ph)
-
-        // Ряд 2: редактирование (слева) и фильтры (справа)
-        val midRowY = deckTop + deckH * 0.44f
-        val actBtn = dn * 48f
-        placeC(edit, ax + aw * 0.24f, midRowY, actBtn, actBtn)
-        placeC(filterBtn, ax + aw * 0.76f, midRowY, if (classic) dn * 68f else actBtn, actBtn)
-
-        // Ряд 3 (основной): переключатель корпуса (слева), большой спуск (центр), альбом (справа)
-        val shY = deckTop + deckH * 0.77f
-        val shSz = min(dn * 86f, min(aw * 0.25f, deckH * 0.36f))
+        // Компактная нижняя дека управления (прижата к низу, без огромных пустых промежутков)
+        val deckBot = ay + ah - (if (classic) dn * 54f else dn * 22f)
+        val shSz = min(dn * 86f, aw * 0.24f)
+        val shY = deckBot - shSz * 0.5f - dn * 6f
         val leverR = shSz * 0.30f
+
+        // Основной ряд спуска: переключение корпуса (слева), спуск (центр), альбом (справа)
         placeC(shutter, ax + aw / 2f, shY, shSz, shSz)
-
         val sideBtn = dn * 46f
-        placeC(toggle, ax + aw * 0.19f, shY, sideBtn, sideBtn)
-
+        placeC(toggle, ax + aw * 0.18f, shY, sideBtn, sideBtn)
         val th = dn * 54f
-        val thX = ax + aw * 0.81f
+        val thX = ax + aw * 0.82f
         placeC(thumb, thX, shY, th, th)
         procPct.compactMode = false
         placeC(procPct, thX, shY - th / 2f - dn * 12f, dn * 42f, dn * 17f)
+
+        // Единый верхний ряд деки: редактирование (слева) · фокусные 14/35/85 (центр) · фильтры (справа)
+        val actRowY = shY - shSz * 0.5f - dn * 58f
+        val n = pills.labels.size
+        val editSz = dn * 44f
+        val filtW = if (classic) dn * 64f else dn * 44f
+        val filtH = dn * 40f
+        val availPillsW = (aw - editSz - filtW - dn * 56f).coerceAtLeast(dn * 110f)
+        val maxScale = if (n > 0) ((availPillsW - pills.pad() * 2f) / (n * dn * 33f + (n - 1) * dn * 9f)).coerceIn(0.68f, 1.06f) else 1f
+        pills.sizeScale = maxScale
+        val pw = if (n == 0) dn * 40f else n * pills.pillSize() + (n - 1) * pills.gap() + pills.pad() * 2f
+        val ph = pills.pillSize() + pills.pad() * 2f
+        placeC(edit, ax + dn * 36f, actRowY, editSz, editSz)
+        placeC(pills, ax + aw / 2f, actRowY, pw, ph)
+        placeC(filterBtn, ax + aw - dn * 46f, actRowY, filtW, filtH)
 
         lunaFrame.albumCenterFromRight = (vf.right - thX).coerceAtLeast(0f)
         if (!classic) {
