@@ -5,7 +5,7 @@
 >
 > Обязательный порядок для каждого обновления:
 > 1. Увеличить `versionCode` (+1 минимум) и обновить `versionName` в `app/build.gradle.kts` в формате семантической версии (`MAJOR.MINOR.PATCH`, без приписок `fix 1` / `fix 2`).
-> 2. Прогнать `gradle testDebugUnitTest lintRelease assembleRelease --no-daemon` (0 ошибок тестов и 0 ошибок Lint).
+> 2. Прогнать `./gradlew testDebugUnitTest lintRelease assembleRelease --no-daemon` (0 ошибок тестов и 0 ошибок Lint).
 > 3. Проверить `git status` (исключить `local.properties`, keystore, секреты, временные файлы и APK из дерева репозитория).
 > 4. Обновить `CHANGELOG.md` (и `README.md`, если добавлены заметные функции).
 > 5. Закоммитить правки с осмысленным сообщением, создать новый git-тег формата `vMAJOR.MINOR.PATCH-<versionCode>` (чтобы `UpdateChecker` корректно распознавал версию) и запушить ветку + тег в `origin`.
@@ -19,5 +19,5 @@
 - **Целевой девайс:** vivo X200 Ultra (`V2454A` / `V2454DA`, OriginOS 7 / Android 17).
 - **Инструменты сборки:** JDK 17, Android SDK API 34, Gradle 8.13.
 - **Теги для `UpdateChecker.kt`:** должны заканчиваться на `-<versionCode>` (регулярка `(?:^|[-_vVrR])(\d{2,})$`).
-- **Секреты и подпись:** никогда не коммитить `local.properties`, keystore и пароли; не использовать публичный `app/xpan-release.keystore` для приватных релизов.
+- **Секреты и подпись:** никогда не коммитить `local.properties`, keystore и пароли.
 - **Самодиагностика:** `SelfTestRunner.kt` не должен хранить `Bitmap`/`ByteBuffer`, сбрасывать настройки пользователя или затирать кэш `QuadBayerTools` (`detectIsolated`). Все тексты отчёта проходят через `ExitReasonLogger.redactSecrets(...)`.

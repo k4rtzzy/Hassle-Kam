@@ -26,8 +26,7 @@ android {
     }
 
     // Release signing credentials are read from environment variables or local.properties (gitignored).
-    // NOTE: The upstream app/xpan-release.keystore committed in git is PUBLIC/COMPROMISED — do NOT
-    // reuse it for private releases. Rotating to a new keystore requires uninstalling older builds first.
+    // Rotating to a new keystore requires uninstalling older builds first.
     val customStoreFile = secretProp("XPAN_STORE_FILE")
     val customStorePass = secretProp("XPAN_STORE_PASSWORD")
     val customKeyAlias = secretProp("XPAN_KEY_ALIAS")
@@ -75,13 +74,13 @@ android {
         }
     }
 
-    // Không nhúng cây thư viện vào APK để hạn chế lộ metadata khi dịch ngược
+    // Do not embed dependency metadata in the APK
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
     }
 
-    // Loại bỏ metadata Kotlin & tệp phiên bản không cần thiết khỏi APK
+    // Strip unnecessary Kotlin metadata and version files from the APK
     packaging {
         resources {
             excludes += listOf(

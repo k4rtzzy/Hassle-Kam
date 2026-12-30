@@ -14,7 +14,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Chấp nhận license Android SDK (SDK đã cài sẵn trên runner)
+      - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -26,7 +26,7 @@ jobs:
           XPAN_KEY_ALIAS: ${{ secrets.XPAN_KEY_ALIAS }}
           XPAN_KEY_PASSWORD: ${{ secrets.XPAN_KEY_PASSWORD }}
         run: gradle testDebugUnitTest lintRelease assembleRelease --no-daemon
-      - name: Đặt tên file APK theo phiên bản
+      - name: Rename APK with version
         run: |
           APP_NAME=$(grep -m1 'name="app_name"' app/src/main/res/values/strings.xml | sed -E 's/.*>([^<]+)<.*/\1/')
           VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')

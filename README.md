@@ -53,7 +53,7 @@ Pure-Kotlin computational photography, AGC GCam-ported reliability, full portrai
 - **Встроенный апдейтер (`8.3.0` – `8.3.1`)**
   - `UpdateChecker.kt`: прямое скачивание APK из GitHub Releases с живым прогресс-баром (% и МБ) и установкой через `FileProvider`.
   - Встроенный Markdown-декодер для раздела «Что нового» (заголовки, **жирный текст**, `` `код` ``, ссылки, вложенные списки, разделители).
-- **`SelfTestRunner` & `LastCaptureTrace` (`8.1.2` – `8.1.4`)** — самодиагностика в **Настройки → `THIẾT BỊ`** (память, `DeviceMarketName`, галерея, безопасность `Luna.FR`, сводка всех камер с прогнозом `UP(!upDeviceIsp) -> RAW_SENSOR / JPEG`, изолированный мини-самотест `QuadBayerTools`, `ApplicationExitInfo`, хвост logcat своего UID, история последних 8 снимков, `GC + Heap`).
+- **`SelfTestRunner` & `LastCaptureTrace` (`8.1.2` – `8.1.4`)** — самодиагностика в **Настройки → УСТРОЙСТВО** (`DEVICE`) (память, `DeviceMarketName`, галерея, безопасность `Luna.FR`, сводка всех камер с прогнозом `UP(!upDeviceIsp) -> RAW_SENSOR / JPEG`, изолированный мини-самотест `QuadBayerTools`, `ApplicationExitInfo`, хвост logcat своего UID, история последних 8 снимков, `GC + Heap`).
 - **Оптимизация памяти `NormalHdrPlus` (`8.1.3`)** — освобождение `wSum`, `refPlanes`, `altScratch` и `refPyr` до аллокации `linR/linG/linB`, заметное снижение пикового Java Heap.
 - **`CrashLoopGuard` + `HassleKamApp`** — разделение процессов (`:luna_fr` и основной); защита от бесконечных вылетов на старте.
 - **`CameraRouting`** — безопасная привязка `OutputConfiguration.setPhysicalCameraId(...)` через `WeakHashMap`/`WeakReference` + персистентный чёрный список `failedLensIds`, привязанный к `${Build.MODEL}|${Build.FINGERPRINT}`.
@@ -99,17 +99,24 @@ Pure-Kotlin computational photography, AGC GCam-ported reliability, full portrai
 
 ### Сборка из исходников
 
-Требуется **JDK 17**, **Android SDK (API 34)** и **Gradle 8.13**.
+Требуется **JDK 17** и **Android SDK (API 34)** (Gradle 8.13 подтягивается автоматически через `./gradlew`).
 
-```bash
-# 1. Создайте local.properties в корне проекта
-echo "sdk.dir=C:\\path\\to\\Android\\Sdk" > local.properties
+```properties
+# 1. Создайте local.properties в корне проекта:
+# Windows (двоеточие и обратные слэши экранируются):
+sdk.dir=C\:\\path\\to\\Android\\Sdk
 
-# 2. Запустите тесты, Lint и релизную сборку
-gradle testDebugUnitTest lintRelease assembleRelease --no-daemon
+# macOS / Linux:
+# sdk.dir=/path/to/Android/Sdk
 ```
 
-Готовый APK появится в `app/build/outputs/apk/release/Hassle Kam. 8.3.2.apk`.  
+```bash
+# 2. Запустите тесты, Lint и релизную сборку
+./gradlew testDebugUnitTest lintRelease assembleRelease --no-daemon
+# (на Windows: .\gradlew.bat testDebugUnitTest lintRelease assembleRelease --no-daemon)
+```
+
+Готовый APK появится в `app/build/outputs/apk/release/Hassle Kam. <versionName>.apk`.  
 Для подписи собственным ключом задайте `XPAN_STORE_FILE`, `XPAN_STORE_PASSWORD`, `XPAN_KEY_ALIAS` и `XPAN_KEY_PASSWORD` в переменных окружения или `local.properties`.
 
 ---
@@ -136,10 +143,10 @@ Optimized for multi-camera flagships including **vivo X200 Ultra (`V2454A` / `V2
 
 ### Build from Source
 
-Requires **JDK 17**, **Android SDK (API 34)**, and **Gradle 8.13**.
+Requires **JDK 17** and **Android SDK (API 34)** (Gradle 8.13 is bundled via `./gradlew`).
 
 ```bash
-gradle testDebugUnitTest lintRelease assembleRelease --no-daemon
+./gradlew testDebugUnitTest lintRelease assembleRelease --no-daemon
 ```
 
 Release workflow rules are documented in [AGENTS.md](AGENTS.md), and full version history is maintained in [CHANGELOG.md](CHANGELOG.md).
