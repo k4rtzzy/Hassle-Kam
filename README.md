@@ -7,7 +7,7 @@ Pure-Kotlin computational photography, AGC GCam-ported reliability, full portrai
 
 [![Latest Release](https://img.shields.io/github/v/release/k4rtzzy/Hassle-Kam?style=for-the-badge&color=F47B20&label=Hassle%20Kam%20New%20Year)](https://github.com/k4rtzzy/Hassle-Kam/releases/latest)
 [![Build APK](https://img.shields.io/github/actions/workflow/status/k4rtzzy/Hassle-Kam/build.yml?branch=main&style=for-the-badge&label=CI%20Build)](https://github.com/k4rtzzy/Hassle-Kam/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
+[![License: MIT (fork additions)](https://img.shields.io/badge/License-MIT%20(fork%20additions)-blue.svg?style=for-the-badge)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-10%2B%20(API%2029–37)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/k4rtzzy/Hassle-Kam/releases/latest)
 
 **Language / Язык:** [Русский](#-русский) · [English](#-english)
@@ -25,6 +25,18 @@ Pure-Kotlin computational photography, AGC GCam-ported reliability, full portrai
 Оптимизирована для многомодульных флагманов, включая **vivo X200 Ultra (`V2454A` / `V2454DA`, OriginOS 7 / Android 17)**.
 
 > **Скачать актуальный релиз (Hassle Kam New Year — `v8.3.2`):** [GitHub Releases](https://github.com/k4rtzzy/Hassle-Kam/releases/latest)
+
+---
+
+### Скриншоты
+
+| Портрет `X2D II` — палитра Tone × Color | Портрет `X2D II` — фильтры | Портрет `X2D II` — ручные настройки |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/x2d-portrait-palette.jpg" width="240" alt="X2D II Portrait Palette"> | <img src="docs/screenshots/x2d-portrait-filters.jpg" width="240" alt="X2D II Portrait Filters"> | <img src="docs/screenshots/x2d-portrait-manual.jpg" width="240" alt="X2D II Portrait Manual"> |
+
+| Альбомный `XPAN Classic` (65:24) | Альбомный `X2D II` (35 мм) |
+| :---: | :---: |
+| <img src="docs/screenshots/xpan-landscape.jpg" width="380" alt="XPAN Classic Landscape"> | <img src="docs/screenshots/x2d-landscape.jpg" width="380" alt="X2D II Landscape"> |
 
 ---
 
@@ -156,11 +168,12 @@ Release workflow rules are documented in [AGENTS.md](AGENTS.md), and full versio
 ## 👥 Authors & Credits / Авторы и благодарности
 
 - **Fork Maintainer & Enhancements (AGC ports, portrait UI, updater, SelfTestRunner, CI):** [k4rtzzy](https://github.com/k4rtzzy)
-- **Base App (Hassle Kam / Xpan-Mode):** Original Hassle Kam (`com.xpanmode.app`) author and contributors
+- **Upstream Base App (XPAN-MODE / Hassle Kam, `com.xpanmode.app`):** Đỗ Đạt / Yume. System — [minhdat5122010-dev/XPAN-MODE.](https://github.com/minhdat5122010-dev/XPAN-MODE.)
 - **Algorithmic Inspiration:** Concepts adapted cleanly into pure Kotlin from **AGC GCam 11.1** (no proprietary Google/AGC native blobs included)
 
 ---
 
 ## 📄 License / Лицензия
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+Новые модули и модификации этого форка распространяются по лицензии **MIT** (подробности в [LICENSE](LICENSE)).  
+Исходная кодовая база **XPAN-MODE / Hassle Kam** (`minhdat5122010-dev/XPAN-MODE.`) распространяется на собственных условиях оригинального автора (личное/учебное использование).
