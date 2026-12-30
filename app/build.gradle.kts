@@ -22,7 +22,7 @@ android {
         minSdk = 29          // Camera2 physical camera id (API 28+) + MediaStore scoped storage (API 29+)
         targetSdk = 34
         versionCode = 88
-        versionName = "8.1 New Year beta 2 (fix 12)"
+        versionName = "8.3.2"
     }
 
     // Release signing credentials are read from environment variables or local.properties (gitignored).
